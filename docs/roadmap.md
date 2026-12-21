@@ -1,0 +1,20 @@
+# Iteration plan
+
+Keep the software runnable on one computer with no routine hosted inference or paid infrastructure. Start with a small, repeatable audit of the method. No recurring jobs are installed.
+
+| Cycle | Work | Completion check |
+| --- | --- | --- |
+| 1 · Calibrate | Sample leads across each screen and compare with unflagged rows from the same period. Record ordinary explanations, data errors, unresolved items and evidence quality. | Document sample selection, denominators and observed outcomes per rule. No estimate of fraud prevalence. |
+| 2 · Reconcile | Pick one authority and program with stable identifiers. Match executed contracts, amendments, invoices and payments. | Hand-check matches and unmatched records. Document one-to-many relationships and distinguish obligation, award and disbursement. |
+| 3 · Expand | Evaluate [MTA procurement](https://data.ny.gov/d/twsw-2mqa), [capital project payments](https://data.ny.gov/d/rb9h-9fit) and [community development block grant contracts](https://data.ny.gov/d/n9bu-8eic). | Add one adapter after checking terms, coverage, keys, refresh dates and privacy. Include an invented counterexample and field drift tests. |
+| 4 · Measure | Backtest against published audit findings and documented benign cases without using outcome labels to generate leads. | Compare screens on held-out periods. Keep counts of missing data, unresolved reviews and review time. |
+| 5 · Harden | Add revision-aware snapshots, independent manifest copies, redaction review and reproducible release manifests. | Restore on a second machine. Compare results and reconstruct one citation from the retained bytes. |
+| 6 · Evaluate local assistance | Benchmark the catalog tags and test extraction of clause references on a small, authorized set of public contracts. | Require quotes and page references. Measure error and abstention rates against human labels before expanding. |
+
+## Suggested cadence
+
+- Weekly, inspect a small queue and run a focused catalog search. Recheck source freshness before downloading again. Avoid repeated downloads of annual data.
+- Monthly, review the highest-cost sources and false positives, check storage and verify a backup. Log changes and close explained leads.
+- Spend development time on one failure mode at a time. Use synthetic cases in public code review. Change a rule only with a reproducible test, a version increment and documented tradeoffs.
+
+Hosting costs can remain zero with this design. Budget separately for storage, backups, electricity and possible records fees. Do not deploy a public case database.

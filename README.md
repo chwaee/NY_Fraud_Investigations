@@ -1,0 +1,62 @@
+# NYFI · New York public records review
+
+NYFI helps researchers follow public money in New York. It captures selected fields from government open data portals, checks published figures for discrepancies and builds an offline review queue. Each lead includes the rule, source rows, plausible explanations and records worth requesting.
+
+**A screen is a question.** These checks cannot establish misconduct, identify a legal entity from a name alone or calculate losses. There is no fraud score, public list of subjects or automatic referral.
+
+## Start in the project directory
+
+Use Python 3.11 or newer with SQLite support. No package installation, API key, model, web server or cloud account is required. The demo uses six invented records and has a separate workspace.
+
+```sh
+python3 -m nyfi demo
+python3 -m nyfi --demo verify
+```
+
+Open `private/demo/review.html` in a browser. Select a lead and expand **Inspect source records**. The page works offline. All processing runs on the local machine.
+
+## Look for data and run the screens
+
+Read the [source notes and terms](docs/field-guide.md#source-register) first. Search terms go to the public catalog. Use broad topics and keep case details out of queries.
+
+```sh
+python3 -m nyfi discover procurement
+python3 -m nyfi discover grants --limit 15
+python3 -m nyfi run
+python3 -m nyfi verify
+```
+
+Open **`private/review.html`** for the most recently generated board. It includes source dates and coverage, filters, original field values, possible explanations and commands for recording a review or creating a packet. A link to a City Record notice goes online only when clicked.
+
+| Command | Purpose |
+| --- | --- |
+| `python3 -m nyfi run --source local --year 2024 --limit 10000` | Screen local public authorities with fiscal years ending in 2024. |
+| `python3 -m nyfi run --source nyc --year 2025` | Screen award notices published in 2025. |
+| `python3 -m nyfi runs` | Find earlier capture IDs. |
+| `python3 -m nyfi report --run RUN_ID` | Recompute one capture offline with the current rules. |
+| `python3 -m nyfi packet LEAD_ID --run RUN_ID` | Write scoped working papers and a draft records request under `private/packets/`. |
+| `python3 -m nyfi --help` | List all commands. |
+
+Replace the uppercase IDs with values from the board. A plain run selects up to 5,000 rows **per source**, newest reporting period first, with a configurable ceiling of 50,000 per source. This bounded slice may omit other transactions and entire agencies. The system never adds award amounts together to estimate payments. [Read the rule definitions and validation plan.](docs/field-guide.md)
+
+## Optional local model
+
+`discover` saves catalog metadata and ranks candidates by the presence of party, money, identifier and time fields. These hints are imperfect. Verify who published a dataset, what a row represents and whether it can be used for the proposed purpose.
+
+For a local server implementing OpenAI-compatible chat completions, supply a model ID and port. Use a locally served model with external forwarding disabled.
+
+```sh
+python3 -m nyfi tag --model MODEL_ID --port 8080 --top 3
+```
+
+Alternatively save `{"port": 8080, "model": "MODEL_ID"}` in **`private/model.json`** and run `python3 -m nyfi tag`. Use `--catalog CATALOG_ID` to select an earlier search. The client posts only the public catalog title, a bounded description and field hints to loopback. It accepts one of six tags, caches valid replies and writes suggestions separately. It has no tools and cannot fetch model-proposed links. The review rules, case notes and packets never call the model.
+
+## Connect a local agent
+
+Run the included [read-only MCP server](docs/mcp.md) over stdio. The `nyfi-mcp` launcher exposes four tools for listing, verifying, searching and inspecting saved runs. By default the agent can see only the synthetic demo through these tools. Start with `--live` to read real captures in a trusted local client.
+
+## Keep the public repository clean
+
+The MIT license covers the software. Source records remain subject to their publishers' terms. Keep all real data, local settings, research, drafts and generated outputs under the ignored **`private/`** directory. Treat the whole directory as sensitive. It is local plaintext. Use encrypted storage and backups. Never upload it in a bug report.
+
+The [privacy checklist](docs/privacy.md) covers commit identities, optional publication guards, checks before pushing and safe collaboration. Run offline tests with `python3 -m unittest discover -s tests -v`. See the [iteration plan](docs/roadmap.md) and [agent instructions](AGENTS.md) for future work.

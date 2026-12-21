@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Procurement review · NYFI</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#182c3d;--soft:#546574;--line:#d7dedf;--teal:#00675e;--paper:#fff;--bg:#f4f6f5}
+body{margin:0;color:var(--ink);font:15px/1.5 system-ui,sans-serif;background:var(--bg)}
+.wrap{max-width:1500px;margin:auto;padding:0 4vw}
+header{background:#102d40;color:#fff}
+header .wrap,.row{display:flex;justify-content:space-between;gap:14px;align-items:center;flex-wrap:wrap}
+header .wrap{min-height:60px}
+.brand{font-weight:700;display:flex;align-items:center;gap:12px;letter-spacing:.025em}
+.brand svg{width:28px;height:28px;color:#87d6bd}
+#scope{color:#b8e9d9;font-size:13px}
+.intro{padding:30px 0 20px}
+h1,h2,h3,p{margin:0}
+h1{font:500 clamp(30px,3.3vw,46px)/1.16 Georgia,serif;letter-spacing:-.025em}
+h2{font-size:18px;line-height:1.32}
+h3,summary{font-size:14px;font-weight:650}
+.muted,small{color:var(--soft);font-size:13px}
+#run{font-size:12px;text-align:right}
+.intro p{color:var(--soft);margin-top:6px}
+#coverage{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:14px}
+.card,.panel{background:white;border:1px solid var(--line);border-radius:9px}
+.card{padding:15px 18px;position:relative;border-top:3px solid var(--teal)}
+.card.state{border-top-color:#395d8b}.card.nyc{border-top-color:#99602a}
+.card b{font:600 23px system-ui,sans-serif;margin-right:5px;letter-spacing:-.025em}
+.card p{color:var(--soft);font-size:13px;margin:4px 0}
+.card summary{font-size:12px;color:var(--teal)}
+.card .row{gap:5px}
+#tools{display:flex;flex-wrap:wrap;gap:10px;margin:26px 0 12px}
+input,select{background:white;border:1px solid #bdc9cd;padding:10px 12px;border-radius:6px;font:inherit;color:inherit;min-width:0;max-width:100%}
+select{font-size:14px}
+input{flex:1;min-width:min(230px,100%)}
+button{font:inherit;color:inherit;cursor:pointer}
+#reset{background:none;border:0;color:var(--teal);font-size:14px}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);align-items:start;gap:16px}
+.results-title{padding:14px 18px;border-bottom:1px solid var(--line)}
+#list{max-height:72vh;overflow-y:auto}
+.item{background:white;text-align:left;display:block;border:0;border-left:4px solid transparent;padding:14px 16px;width:100%;overflow-wrap:anywhere}
+.item+.item{border-top:1px solid #e4e9e9}
+.item strong{display:block;margin:6px 0 1px;font-size:15px}
+.item:hover{background:#f5f9f9}
+.item[aria-pressed=true]{background:#e6f3ee;border-left-color:var(--teal)}
+.item small{display:block}
+.badge,.label{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.badge{background:#e5f3ee;color:#145d51;border-radius:4px;padding:3px 7px}
+.badge.state{background:#e7effa;color:#345781}.badge.nyc{background:#fcf0dc;color:#85551e}
+.label{color:var(--teal)}
+#detail{padding:22px;overflow-wrap:anywhere}
+#detail h2{font:500 27px/1.18 Georgia,serif;margin:10px 0 6px}
+#detail p{margin:4px 0 14px}
+#detail h3{margin-top:17px}
+#detail .fact{font-size:16px;line-height:1.55;border-left:3px solid var(--teal);background:#f0f7f5;padding:12px 14px}
+#detail details{border-top:1px solid var(--line);padding:12px 0}
+summary{cursor:pointer}
+pre,code{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.55 ui-monospace,monospace}
+pre{background:#f3f5f6;border-radius:4px;padding:12px}
+footer{margin:26px 0 40px}
+:focus-visible{outline:3px solid #378aba;outline-offset:-3px}
+[hidden]{display:none!important}
+@media(max-width:900px){.workspace{grid-template-columns:1fr}#list{max-height:40vh}
+#run{text-align:left}#tools>*{flex-grow:1}header .wrap{padding-block:12px;gap:5px}.intro{padding-top:20px}}
+@media print{header,#tools,#coverage,#queue,footer,#run{display:none}.workspace{display:block}#detail{border:none}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><div class="brand">
+<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12L16 4l14 8H2ZM4 27h24M7 15v9m6-9v9m6-9v9m6-9v9"/></svg>
+NYFI &nbsp; / &nbsp; New York public records</div><div id="scope"></div></div></header>
+<main class="wrap">
+<section class="intro row">
+<div><h1>Procurement review</h1><p id="summary"></p></div><div id="run" class="muted"></div>
+</section>
+<section id="coverage" aria-label="Source coverage"></section>
+<div id="tools">
+<input type="search" aria-label="Search parties, IDs or observations" placeholder="Search buyer, vendor, PIN or lead ID" id="search">
+<select id="source" aria-label="Filter by source"><option value="">All sources</option></select>
+<select id="rule" aria-label="Filter by review reason"><option value="">All screens</option></select>
+<select id="status" aria-label="Filter by review status"><option value="">All statuses</option></select>
+<button id="reset">Clear</button>
+</div>
+<section class="workspace">
+<div id="queue" class="panel">
+<div class="row results-title"><h2>Review queue</h2><span class="muted" id="count" aria-live="polite"></span></div>
+<div id="list"></div>
+</div>
+<article class="panel" id="detail" aria-label="Selected lead"></article>
+</section>
+<footer class="muted">Private working copy. Screen results can overlap. Amounts show reported values and do not measure losses. Check the underlying records before sharing.</footer>
+</main>
+<script type="application/json" id="data">{{PAYLOAD}}</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const data=JSON.parse($("data").textContent);
+const names={state:"State authorities",local:"Local authorities",nyc:"NYC award notices"};
+const count=n=>n.toLocaleString("en-US");
+function node(parent,tag,text,css){
+  const el=document.createElement(tag);
+  if(text!==undefined)el.textContent=text;
+  if(css)el.className=css;
+  parent.append(el);
+  return el;
+}
+function option(id,value,label){$(id).add(new Option(label,value))}
+const demo=data.options.synthetic;
+$("scope").textContent=demo?"Synthetic demo · Training only":"Private · Offline snapshot";
+$("summary").textContent=count(data.total)+" records screened  ·  "+count(data.leads.length)+" leads for review. Each needs independent verification.";
+$("run").textContent="Captured "+data.created.slice(0,10)+" UTC";
+node($("run"),"div","Run "+data.run+"  /  Rules v"+data.revision);
+for(const [s,info] of Object.entries(data.sources)){
+  option("source",s,names[s]);
+  const block=node($("coverage"),"article",undefined,"card "+s);
+  const head=node(block,"div",undefined,"row");
+  node(head,"h3",names[s]);
+  node(head,"small",info.truncated?"Capped sample":"Query complete");
+  const mid=node(block,"div",undefined,"row");
+  const n=node(mid,"div");
+  node(n,"b",count(info.used)); n.append((s==="nyc"?"notice":"record")+(info.used===1?"":"s"));
+  const hits=data.leads.filter(l=>l.source===s).length;
+  node(mid,"span",count(hits)+(hits===1?" lead":" leads"));
+  node(block,"p",(s==="nyc"?"Published ":"FY end ")+(info.earliest||"—")+(info.latest!==info.earliest?" to "+info.latest:""));
+  const more=node(block,"details");
+  node(more,"summary","Source & coverage");
+  node(more,"p",info.name+" · "+info.portal);
+  for(const [k,n] of Object.entries(info.coverage)) node(more,"p",k.replaceAll("_"," ")+" · "+count(n));
+}
+for(const [k,r] of Object.entries(data.rules))option("rule",k,r.title);
+for(const s of new Set(data.leads.map(l=>l.status)))option("status",s,s.charAt(0).toUpperCase()+s.slice(1));
+let selected;
+function show(lead,btn){
+  selected=lead.id;
+  for(const row of $("list").children)row.setAttribute("aria-pressed",String(row===btn));
+  const box=$("detail"), rule=data.rules[lead.code];
+  box.replaceChildren();
+  const top=node(box,"div",undefined,"row");
+  node(top,"span",names[lead.source],"badge "+lead.source);
+  node(top,"code",lead.id+" · "+lead.status);
+  node(box,"h2",rule.title);
+  node(box,"p",lead.buyer+"  /  "+lead.vendor);
+  node(box,"p",lead.observation,"fact");
+  node(box,"h3","How it was selected");
+  node(box,"p",rule.test);
+  node(box,"h3","What could explain it");
+  node(box,"p",rule.alternatives);
+  node(box,"h3","Records to check");
+  node(box,"p","Obtain "+rule.request+".");
+  const rows=node(box,"details");
+  node(rows,"summary","Inspect source records ("+lead.rows.length+")");
+  for(const r of lead.rows){
+    node(rows,"pre",JSON.stringify(r.fields,null,2));
+    node(rows,"p","Array offset "+r.offset+" · SHA-256 "+r.page,"muted");
+    if(!demo&&lead.source==="nyc"&&/^\d{11}$/.test(r.fields.request_id)){
+      const link=node(rows,"a","Open this City Record notice online ↗");
+      link.href="https://a856-cityrecord.nyc.gov/RequestDetail/"+r.fields.request_id;
+      link.target="_blank";
+      link.rel="noopener noreferrer";
+    }
+  }
+  const steps=node(box,"details");
+  node(steps,"summary","Review or prepare a packet");
+  const cmd="python3 -m nyfi "+(demo?"--demo ":"");
+  node(steps,"p","Save your observations and contrary evidence in a private note first. Run these commands from the project directory.","muted");
+  node(steps,"pre",cmd+"review "+lead.id+" checking --run "+data.run+" --note-file private/note.txt\n\n"+cmd+"packet "+lead.id+" --run "+data.run);
+  node(steps,"small","This creates a local draft. Nothing is sent.");
+}
+function refresh(){
+  const text=$("search").value.trim().toLowerCase();
+  const results=data.leads.filter(l=>
+    (!$("source").value||l.source===$("source").value)&&
+    (!$("rule").value||l.code===$("rule").value)&&
+    (!$("status").value||l.status===$("status").value)&&
+    (!text||[l.vendor,l.buyer,l.id,l.observation,...l.rows.map(r=>r.fields.transaction_number)].join(" ").toLowerCase().includes(text)));
+  $("count").textContent=count(results.length)+" of "+count(data.leads.length);
+  $("list").replaceChildren();
+  $("list").scrollTop=0;
+  $("detail").replaceChildren();
+  if(!results.length){node($("detail"),"p","No matching leads. Clear the filters or review source coverage.");return}
+  let active=results.find(l=>l.id===selected)||results[0], activeButton;
+  for(const l of results){
+    const btn=node($("list"),"button",undefined,"item");
+    const head=node(btn,"span",undefined,"row");
+    node(head,"span",l.source+" · "+l.status,"badge "+l.source);
+    node(head,"small",l.period);
+    node(btn,"strong",l.vendor);
+    node(btn,"small",l.buyer);
+    node(btn,"span",data.rules[l.code].title,"muted");
+    btn.onclick=()=>{show(l,btn);if(window.innerWidth<=900)$("detail").scrollIntoView()};
+    if(l===active)activeButton=btn;
+  }
+  show(active,activeButton);
+}
+for(const id of ["search","source","rule","status"])$(id).oninput=refresh;
+$("reset").onclick=()=>{for(const id of ["search","source","rule","status"])$(id).value="";selected=null;refresh()};
+refresh();
+</script>
+</body></html>

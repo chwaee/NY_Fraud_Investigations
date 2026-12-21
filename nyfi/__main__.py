@@ -1,0 +1,161 @@
+"""Run from a checkout with python3 -m nyfi."""
+import argparse
+import http.client
+import json
+import os
+import sqlite3
+import sys
+from collections import Counter
+from pathlib import Path
+
+from . import VERSION, cases, demo, discovery, report, sources
+from .store import check_id, get, load_capture
+
+ROOT = Path(__file__).resolve().parent.parent / "private"
+
+
+def bounded(low, high):
+    def parse(text):
+        value = int(text)
+        if not low <= value <= high:
+            raise argparse.ArgumentTypeError(f"Choose {low} to {high}")
+        return value
+    return parse
+
+
+def parser():
+    cli = argparse.ArgumentParser(prog="python3 -m nyfi", description="Review public procurement data locally.")
+    cli.add_argument("--version", action="version", version=VERSION)
+    cli.add_argument("--demo", action="store_true", help="use the separate synthetic workspace")
+    subs = cli.add_subparsers(required=True, dest="command")
+    subs.add_parser("demo", help="build the offline synthetic example")
+    new = subs.add_parser("run", help="capture public records and build the local board")
+    new.add_argument("--source", choices=["all", *sources.SOURCES], default="all")
+    new.add_argument("--limit", type=bounded(1, 50000), default=5000, help="per source")
+    new.add_argument("--year", type=bounded(1900, 2099), help="fiscal year end or notice year")
+    search = subs.add_parser("discover", help="search both public catalogs for datasets")
+    search.add_argument("query", nargs="?", default="procurement")
+    search.add_argument("--limit", type=bounded(1, 50), default=10, help="per portal")
+    tags = subs.add_parser("tag", help="tag a saved catalog via a local chat completions server")
+    tags.add_argument("--catalog", help="catalog ID, defaults to the latest")
+    tags.add_argument("--model", help="model identifier served locally, or use private/model.json")
+    tags.add_argument("--port", type=bounded(1, 65535), help="127.0.0.1 only, default 8080")
+    tags.add_argument("--top", type=bounded(1, 25), default=5)
+    subs.add_parser("verify", help="verify local captures, review logs, attachments and packets")
+    subs.add_parser("runs", help="list capture IDs and row counts")
+    for name, description in [
+        ("report", "rebuild the offline board and SQLite index"),
+        ("review", "append a human review to a lead"),
+        ("packet", "prepare a private, unsent packet for a lead"),
+    ]:
+        command = subs.add_parser(name, help=description)
+        command.add_argument("--run", help="capture ID, defaults to latest")
+        if name in {"review", "packet"}:
+            command.add_argument("lead", help="lead ID from the board")
+        if name == "review":
+            command.add_argument("status", choices=cases.STATES)
+            command.add_argument("--note-file", type=Path, required=True, help="private UTF-8 file")
+            command.add_argument("--document", type=Path, help="optional supporting document")
+            command.add_argument("--origin-file", type=Path, help="private file describing document origin")
+        if name == "packet":
+            command.add_argument("--include-documents", action="store_true",
+                                 help="include copies of the original attachments")
+    return cli
+
+
+def verify(root):
+    count = 0
+    for p in (root / "runs").glob("*/manifest.json"):
+        _, m = load_capture(root, "runs", p.parent.name)
+        sources.read_rows(root, m)
+        count += 1
+    for p in (root / "catalogs").glob("*/manifest.json"):
+        _, m = load_capture(root, "catalogs", p.parent.name)
+        for page in m["sources"].values():
+            get(root, page["sha256"])
+        count += 1
+    for p in (root / "reviews").glob("*"):
+        cases.history(root, p.name)
+    for p in (root / "packets").glob("*/*"):
+        cases.verify_packet(p)
+    if not count:
+        raise ValueError("No captures available to verify")
+    print(f"Verified {count} capture(s) and all present review histories and packets.")
+
+
+def main(argv=None):
+    os.umask(0o077)
+    args = parser().parse_args(argv)
+    cmd = args.command
+    if args.demo and cmd in {"run", "discover", "tag"}:
+        raise ValueError("Network commands cannot run in the demo workspace")
+    root = ROOT / "demo" if args.demo or cmd == "demo" else ROOT
+    if root.is_symlink() or ROOT.is_symlink():
+        raise ValueError("Use a private directory, not a symbolic link")
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if cmd == "verify":
+        return verify(root)
+    if cmd == "runs":
+        for p in sorted((root / "runs").glob("*/manifest.json")):
+            _, m = load_capture(root, "runs", p.parent.name)
+            print(p.parent.name, m["created"], {k: v["used"] for k, v in m["sources"].items()})
+        return
+    if cmd in {"discover", "tag"}:
+        if cmd == "discover":
+            capture = discovery.discover(root, args.query, args.limit)
+            path, items = discovery.shortlist(root, capture)
+            print("Saved", path / "shortlist.json")
+        else:
+            config = root / "model.json"
+            settings = json.loads(config.read_bytes()) if config.exists() else {}
+            if not isinstance(settings, dict) or set(settings) - {"model", "port"}:
+                raise ValueError("Expected only model and port in private/model.json")
+            model = args.model or settings.get("model")
+            port = args.port or settings.get("port", 8080)
+            if not isinstance(model, str) or not model.strip():
+                raise ValueError("Set --model or configure private/model.json first")
+            if type(port) is not int or not 1 <= port <= 65535:
+                raise ValueError("Choose a local port from 1 through 65535")
+            path, items = discovery.shortlist(root, args.catalog, model, port, args.top)
+            print("Saved", path / "suggestions.json")
+            items = items[:args.top]
+        for item in items:
+            title = "".join(c if c.isprintable() else " " for c in item["title"])
+            print(f"{item['score']}/4", item.get("model_hint", ""), title, item["url"])
+        return
+    if cmd == "demo":
+        capture = demo.demo(root)
+    elif cmd == "run":
+        selected = list(sources.SOURCES) if args.source == "all" else [args.source]
+        capture = sources.run(root, selected, args.limit, args.year)
+    else:
+        capture = args.run
+    analysis = report.replay(root, capture)
+    path, manifest, rows, leads, stats = analysis
+    if cmd in {"packet", "review"}:
+        lid = check_id(args.lead)
+        lead = next((l for l in leads if l["id"] == lid), None)
+        if not lead:
+            raise ValueError("Lead absent from this run. Check its ID and --run.")
+        if cmd == "packet":
+            print("Unsent working papers", cases.packet(root, path, manifest, lead, args.include_documents))
+            return
+        origin = args.origin_file.read_text(encoding="utf-8") if args.origin_file else None
+        cases.review(root, path.name, lid, args.status, args.note_file.read_text(encoding="utf-8"),
+                     args.document, origin)
+        lead["status"] = args.status
+    board = report.render(root, analysis)
+    print(f"Run {path.name} • {len(rows):,} records • {len(leads)} review leads")
+    for s, meta in manifest["sources"].items():
+        print(f"  {s}: {meta['used']:,}", "(capped sample)" if meta["truncated"] else "")
+    print("Screens", dict(Counter(l["code"] for l in leads)))
+    print("Private offline review", board)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, sqlite3.Error, http.client.HTTPException,
+            KeyError, TypeError, IndexError) as error:
+        print(f"nyfi: {error}", file=sys.stderr)
+        sys.exit(1)
