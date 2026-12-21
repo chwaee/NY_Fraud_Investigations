@@ -6,6 +6,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .cases import history
+from .checks import context
 from .rules import RULES, RULE_VERSION, analyze, identity
 from .sources import read_rows
 from .store import atomic, encode, load_capture
@@ -60,11 +61,13 @@ def render(root, replayed):
     data = dict(run=path.name, created=manifest["created"], options=manifest["options"],
                 total=len(rows), revision=RULE_VERSION, sources=sources,
                 rules={k: asdict(v) for k, v in RULES.items()}, leads=leads)
+    # Preserve the original machine-readable screen independently of follow-up observations.
+    atomic(path / "results.json", encode(data), replace=True)
+    data["checks"] = context(root, path.name, leads)
     # Source text cannot close the data block. The UI uses textContent, never innerHTML.
     payload = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
     template = Path(__file__).with_name("board.html").read_text(encoding="utf-8")
     html = template.replace("{{PAYLOAD}}", payload).encode()
-    atomic(path / "results.json", encode(data), replace=True)
     atomic(path / "review.html", html, replace=True)
     atomic(root / "review.html", html, replace=True)
     return root / "review.html"

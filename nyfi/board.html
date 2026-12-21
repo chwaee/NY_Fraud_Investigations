@@ -56,6 +56,9 @@ button{font:inherit;color:inherit;cursor:pointer}
 #detail p{margin:4px 0 14px}
 #detail h3{margin-top:17px}
 #detail .fact{font-size:16px;line-height:1.55;border-left:3px solid var(--teal);background:#f0f7f5;padding:12px 14px}
+.check{border-top:1px solid var(--line);padding:12px 0}
+#detail .check p{font-size:14px;margin:4px 0}
+.check small{font-size:12px}
 #detail details{border-top:1px solid var(--line);padding:12px 0}
 summary{cursor:pointer}
 pre,code{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.55 ui-monospace,monospace}
@@ -82,6 +85,7 @@ NYFI &nbsp; / &nbsp; New York public records</div><div id="scope"></div></div></
 <select id="source" aria-label="Filter by source"><option value="">All sources</option></select>
 <select id="rule" aria-label="Filter by review reason"><option value="">All screens</option></select>
 <select id="status" aria-label="Filter by review status"><option value="">All statuses</option></select>
+<select id="followup" aria-label="Filter by follow-up evidence"><option value="">All evidence</option></select>
 <button id="reset">Clear</button>
 </div>
 <section class="workspace">
@@ -132,6 +136,8 @@ for(const [s,info] of Object.entries(data.sources)){
 }
 for(const [k,r] of Object.entries(data.rules))option("rule",k,r.title);
 for(const s of new Set(data.leads.map(l=>l.status)))option("status",s,s.charAt(0).toUpperCase()+s.slice(1));
+option("followup","checks","With checks ("+Object.keys(data.checks).length+")");
+$("followup").hidden=!Object.keys(data.checks).length;
 let selected;
 function show(lead,btn){
   selected=lead.id;
@@ -144,6 +150,16 @@ function show(lead,btn){
   node(box,"h2",rule.title);
   node(box,"p",lead.buyer+"  /  "+lead.vendor);
   node(box,"p",lead.observation,"fact");
+  if(data.checks[lead.id]){
+    node(box,"h3","Follow-up evidence");
+    node(box,"p","Working observations only. Check IDs identify the local receipts.","muted");
+    for(const check of data.checks[lead.id]){
+      const item=node(box,"div",undefined,"check");
+      node(item,"strong",check.title);
+      node(item,"p",check.text);
+      node(item,"small","Check "+check.capture+(check.url?" · "+check.url:""));
+    }
+  }
   node(box,"h3","How it was selected");
   node(box,"p",rule.test);
   node(box,"h3","What could explain it");
@@ -175,6 +191,7 @@ function refresh(){
     (!$("source").value||l.source===$("source").value)&&
     (!$("rule").value||l.code===$("rule").value)&&
     (!$("status").value||l.status===$("status").value)&&
+    (!$("followup").value||data.checks[l.id])&&
     (!text||[l.vendor,l.buyer,l.id,l.observation,...l.rows.map(r=>r.fields.transaction_number)].join(" ").toLowerCase().includes(text)));
   $("count").textContent=count(results.length)+" of "+count(data.leads.length);
   $("list").replaceChildren();
@@ -185,7 +202,7 @@ function refresh(){
   for(const l of results){
     const btn=node($("list"),"button",undefined,"item");
     const head=node(btn,"span",undefined,"row");
-    node(head,"span",l.source+" · "+l.status,"badge "+l.source);
+    node(head,"span",l.source+" · "+l.status+(data.checks[l.id]?" · evidence":""),"badge "+l.source);
     node(head,"small",l.period);
     node(btn,"strong",l.vendor);
     node(btn,"small",l.buyer);
@@ -195,8 +212,9 @@ function refresh(){
   }
   show(active,activeButton);
 }
-for(const id of ["search","source","rule","status"])$(id).oninput=refresh;
-$("reset").onclick=()=>{for(const id of ["search","source","rule","status"])$(id).value="";selected=null;refresh()};
+const filters=["search","source","rule","status","followup"];
+for(const id of filters)$(id).oninput=refresh;
+$("reset").onclick=()=>{for(const id of filters)$(id).value="";selected=null;refresh()};
 refresh();
 </script>
 </body></html>

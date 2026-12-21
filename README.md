@@ -39,6 +39,10 @@ Open **`private/review.html`** for the most recently generated board. It include
 
 Replace the uppercase IDs with values from the board. A plain run selects up to 5,000 rows **per source**, newest reporting period first, with a configurable ceiling of 50,000 per source. This bounded slice may omit other transactions and entire agencies. The system never adds award amounts together to estimate payments. [Read the rule definitions and validation plan.](docs/field-guide.md)
 
+## Check contracts and payments
+
+Use the [reconciliation guide](docs/reconciliation.md) to compare notices to NYC contract registrations, reconcile spending by financial document ID and check earlier state filings. You can also attach a public source with its acquisition receipt and a page-specific observation. Refresh the offline board with `python3 -m nyfi report` and select **With checks**. The original leads stay available for comparison.
+
 ## Optional local model
 
 `discover` saves catalog metadata and ranks candidates by the presence of party, money, identifier and time fields. These hints are imperfect. Verify who published a dataset, what a row represents and whether it can be used for the proposed purpose.

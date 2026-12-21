@@ -27,10 +27,14 @@ The source cards count eligible rows before group thresholds. A row needs a buye
 
 The cutoffs are research choices. They have no legal significance or validated error rate. A row can trigger multiple screens. Results are unranked by culpability. Never total the differences and call them losses.
 
+## Follow up on a discrepancy
+
+[Check registration, payment and prior-year records](reconciliation.md) before treating a screen as actionable. A repeated PIN may cover multiple lots or renewal terms. Check that a contract figure covers the same period as cumulative expenditure. Follow-ups preserve the original screening revision and appear separately on the private board.
+
 ## Preserve and reproduce
 
 1. Save a dated record of who collected the material, purpose, access basis, machine clock source and any restrictions. Retain the code revision and local version. A capture records tool version, selected query, UTC time, response metadata, size and SHA-256.
-2. Keep `private/objects/`, `private/runs/`, `private/catalogs/`, `private/reviews/` and `private/packets/` together in a protected backup. Retain original correspondence, attachments, receipt details, unmodified exports and any certifications separately. Record transfers, copies, redactions and changes in custody.
+2. Keep `private/objects/`, `private/checks/`, `private/runs/`, `private/catalogs/`, `private/reviews/` and `private/packets/` together in a protected backup. Retain original correspondence, attachments, receipt details, unmodified exports and any certifications separately. Record transfers, copies, redactions and changes in custody.
 3. Run `python3 -m nyfi verify` before analysis and after restoring or copying. It checks present receipts and referenced bodies, review event links, supporting document hashes and packet checksums. It cannot detect deletion of an entire history or its tail without an independent inventory. Store dated manifests and their hashes separately under access control.
 4. Rebuild a board and its disposable SQLite index with `python3 -m nyfi report --run RUN_ID`. This overwrites derived outputs with current rules. To reproduce historical results use the original software revision and retain the previous outputs separately. The database in the run directory has `records`, `leads` and `citations` tables. A citation locates a zero-based JSON array index in the exact hashed response. Do not rely on upstream row IDs persisting across revisions.
 

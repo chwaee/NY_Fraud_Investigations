@@ -8,7 +8,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from . import VERSION, cases, demo, discovery, report, sources
+from . import VERSION, cases, checks, demo, discovery, report, sources
 from .store import check_id, get, load_capture
 
 ROOT = Path(__file__).resolve().parent.parent / "private"
@@ -43,6 +43,24 @@ def parser():
     tags.add_argument("--top", type=bounded(1, 25), default=5)
     subs.add_parser("verify", help="verify local captures, review logs, attachments and packets")
     subs.add_parser("runs", help="list capture IDs and row counts")
+    registry = subs.add_parser("register", help="compare saved NYC notices with Checkbook registrations")
+    registry.add_argument("--run")
+    registry.add_argument("--agency", required=True, help="three-digit NYC agency code")
+    registry.add_argument("--year", required=True, type=bounded(2000, 2099), help="city fiscal year")
+    ledger = subs.add_parser("payments", help="reconcile Checkbook spending for registered CT1 IDs")
+    ledger.add_argument("--register", required=True, help="registration capture ID")
+    ledger.add_argument("contracts", nargs="+")
+    prior = subs.add_parser("history", help="compare state spending leads with prior filings")
+    prior.add_argument("--run")
+    prior.add_argument("leads", nargs="+")
+    ref = subs.add_parser("reference", help="preserve a local source and show a cited observation")
+    ref.add_argument("--run")
+    ref.add_argument("lead")
+    ref.add_argument("--document", required=True, type=Path)
+    ref.add_argument("--receipt", required=True, type=Path)
+    ref.add_argument("--note-file", required=True, type=Path)
+    offline = subs.add_parser("reconcile", help="replay a saved comparison offline")
+    offline.add_argument("capture")
     for name, description in [
         ("report", "rebuild the offline board and SQLite index"),
         ("review", "append a human review to a lead"),
@@ -78,6 +96,9 @@ def verify(root):
         cases.history(root, p.name)
     for p in (root / "packets").glob("*/*"):
         cases.verify_packet(p)
+    for p in (root / "checks").glob("*/manifest.json"):
+        checks.replay(root, p.parent.name)
+        count += 1
     if not count:
         raise ValueError("No captures available to verify")
     print(f"Verified {count} capture(s) and all present review histories and packets.")
@@ -87,7 +108,7 @@ def main(argv=None):
     os.umask(0o077)
     args = parser().parse_args(argv)
     cmd = args.command
-    if args.demo and cmd in {"run", "discover", "tag"}:
+    if args.demo and cmd in {"run", "discover", "tag", "register", "payments", "history"}:
         raise ValueError("Network commands cannot run in the demo workspace")
     root = ROOT / "demo" if args.demo or cmd == "demo" else ROOT
     if root.is_symlink() or ROOT.is_symlink():
@@ -95,6 +116,17 @@ def main(argv=None):
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     if cmd == "verify":
         return verify(root)
+    if cmd == "register":
+        return checks.render(root, checks.register(root, args.run, args.agency, args.year))
+    if cmd == "payments":
+        return checks.render(root, checks.payments(root, args.register, args.contracts))
+    if cmd == "history":
+        return checks.render(root, checks.history(root, args.run, args.leads))
+    if cmd == "reference":
+        return checks.render(root, checks.reference(root, args.run, args.lead, args.document,
+                                                   args.receipt, args.note_file))
+    if cmd == "reconcile":
+        return checks.render(root, args.capture)
     if cmd == "runs":
         for p in sorted((root / "runs").glob("*/manifest.json")):
             _, m = load_capture(root, "runs", p.parent.name)
