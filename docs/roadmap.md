@@ -13,6 +13,8 @@ Keep the software runnable on one computer with no routine hosted inference or p
 
 ## Suggested cadence
 
+The [state payment workflow](state-payments.md) supports testing the second and third cycles using OSC ledgers, contract changes and OGS capital payments. The next calibration should compare matched and held rows across fiscal years. Measure how often a document split, quarter boundary or payee label explains a discrepancy. Preserve equivocal results and keep an unseen period for evaluation.
+
 - Weekly, inspect a small queue and run a focused catalog search. Recheck source freshness before downloading again. Avoid repeated downloads of annual data.
 - Monthly, review the highest-cost sources and false positives, check storage and verify a backup. Log changes and close explained leads.
 - Spend development time on one failure mode at a time. Use synthetic cases in public code review. Change a rule only with a reproducible test, a version increment and documented tradeoffs.

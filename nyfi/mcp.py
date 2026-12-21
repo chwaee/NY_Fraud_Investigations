@@ -2,12 +2,14 @@
 import argparse
 import json
 import re
+import sqlite3
 import sys
 from collections import Counter
+from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
 
-from . import VERSION
+from . import VERSION, state_checks, state_ledger
 from .rules import RULES, RULE_VERSION, analyze
 from .sources import SOURCES, read_rows
 from .store import load_capture
@@ -47,10 +49,21 @@ TOOLS = {
 }
 
 
-def validate(name, args):
-    if not isinstance(name, str) or name not in TOOLS or not isinstance(args, dict):
+STATE_TOOLS = {tool["name"]: tool for tool in (
+    spec("nyfi_state_captures", "List state ledger and comparison IDs, dates and coverage.", PAGE),
+    spec("nyfi_state_find", "Search state contract summaries by literal text, or list payments for one full ID.",
+         {"ledger": ID, "text": {"type": "string", "maxLength": 120},
+          "contract": {"type": "string", "pattern": "^[0-9]{25}$"},
+          "screen": {"type": "string", "enum": ["repeat"]}, **PAGE}, ("ledger",)),
+    spec("nyfi_state_check", "Replay a saved comparison. Return OGS rows or OSC contract summaries by status.",
+         {"capture": ID, "status": {"type": "string", "maxLength": 32}, **PAGE}, ("capture",)),
+)}
+
+
+def validate(name, args, tools=TOOLS):
+    if not isinstance(name, str) or name not in tools or not isinstance(args, dict):
         raise ValueError
-    schema = TOOLS[name]["inputSchema"]
+    schema = tools[name]["inputSchema"]
     if not set(schema["required"]) <= set(args) <= set(schema["properties"]):
         raise ValueError
     for k, value in args.items():
@@ -78,8 +91,35 @@ def coverage(run, manifest):
                          for s, meta in manifest["sources"].items()})
 
 
-def execute(root, name, args):
-    validate(name, args)
+def state_results(root, name, args):
+    if name == "nyfi_state_captures":
+        items = []
+        for kind in ("ledgers", "state_checks"):
+            for file in (root / kind).glob("*/manifest.json"):
+                path, m = load_capture(root, kind, file.parent.name)
+                opt = m["options"]
+                items.append(dict(id=path.name, created=m["created"], mode=opt.get("mode", "ledger"),
+                                  ledger=opt.get("ledger", path.name), year=opt.get("year"),
+                                  rows=opt.get("stats", {}).get("rows")))
+        return page(sorted(items, key=lambda i: i["created"], reverse=True), args)
+    if name == "nyfi_state_find":
+        path, m, conn = state_ledger.connect(root, args["ledger"], allow_build=False)
+        with closing(conn):
+            data = state_ledger.find(conn, args.get("text"), "screen" in args, args.get("contract"),
+                                     args.get("limit", 5), args.get("offset", 0))
+        return dict(ledger=path.name, archive=m["sources"]["archive"]["sha256"], caution=NOTICE, **data)
+    path, r = state_checks.replay(root, args["capture"], allow_build=False)
+    matches = [i for i in r["items"] if "status" not in args or i["status"] == args["status"]]
+    if r["mode"] != "ogs":
+        matches = [{k: i[k] for k in ("contract", "status", "issues", "timing", "held")} for i in matches]
+    return dict(capture=path.name, ledger=r["ledger"], revision=r["revision"], mode=r["mode"],
+                statuses=r["statuses"], caution=NOTICE, **page(matches, args))
+
+
+def execute(root, name, args, tools=TOOLS):
+    validate(name, args, tools)
+    if name in STATE_TOOLS:
+        return state_results(root, name, args)
     if name == "nyfi_runs":
         runs = []
         for file in (root / "runs").glob("*/manifest.json"):
@@ -117,7 +157,7 @@ def execute(root, name, args):
                 receipts=receipts, rows=page(cited, args))
 
 
-def respond(root, msg):
+def respond(root, msg, tools=TOOLS):
     def error(code, message, **extra):
         return dict(jsonrpc="2.0", id=rid, error=dict(code=code, message=message, **extra))
 
@@ -146,15 +186,15 @@ def respond(root, msg):
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        result = dict(tools=list(TOOLS.values()))
+        result = dict(tools=list(tools.values()))
     elif method == "tools/call":
         try:
-            data = execute(root, params.get("name"), params.get("arguments", {}))
+            data = execute(root, params.get("name"), params.get("arguments", {}), tools)
             text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
             if len(text.encode()) > 96_000:
                 raise ValueError
             result = dict(content=[dict(type="text", text=text)], isError=False)
-        except (ValueError, KeyError, TypeError, OSError, IndexError):
+        except (ValueError, KeyError, TypeError, OSError, IndexError, sqlite3.Error):
             # Do not send local paths, exception contents or tracebacks to a client.
             result = dict(isError=True, content=[dict(type="text", text=(
                 "Check tool arguments and IDs, reduce limit, or verify the local capture."))])
@@ -165,12 +205,12 @@ def respond(root, msg):
     return dict(jsonrpc="2.0", id=rid, result=result)
 
 
-def serve(root, stream, output):
+def serve(root, stream, output, tools=TOOLS):
     for line in stream:
         try:
             if len(line) > 65536:
                 raise ValueError
-            reply = respond(root, json.loads(line))
+            reply = respond(root, json.loads(line), tools)
         except (ValueError, RecursionError):
             reply = dict(jsonrpc="2.0", id=None, error=dict(code=-32700, message="Parse error"))
         if reply is not None:
@@ -180,9 +220,13 @@ def serve(root, stream, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true", help="read stored public captures instead of the demo")
+    parser.add_argument("--state", action="store_true", help="also expose state agency payment extracts with --live")
     args = parser.parse_args()
+    if args.state and not args.live:
+        parser.error("--state requires --live")
     root = Path(__file__).resolve().parent.parent / "private"
-    serve(root if args.live else root / "demo", sys.stdin.buffer, sys.stdout)
+    serve(root if args.live else root / "demo", sys.stdin.buffer, sys.stdout,
+          TOOLS | STATE_TOOLS if args.state else TOOLS)
 
 
 if __name__ == "__main__":

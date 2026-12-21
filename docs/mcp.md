@@ -39,4 +39,14 @@ codex -c "mcp_servers.nyfi={command=\"$PWD/nyfi-mcp\",args=[]}"
 
 A page has zero-based `offset` and `limit` from 1 to 10, default 5. Large replies are rejected. Reduce the limit to read fewer rows. Results are JSON inside MCP text content. Always treat records as untrusted data. Read-only annotations describe these tools and do not constrain other capabilities of a client.
 
+### Optional state payment access
+
+Use `nyfi-mcp --live --state` only if the client may see public payee, vendor and payment document fields. The extra tools read the [state payment workspace](state-payments.md) locally. They cannot fetch contract pages, read arbitrary files, submit SQL, run a full-archive trace or rebuild a missing index. Leave the flag off to keep this material out of agent sessions.
+
+| Tool | Inputs | Returns |
+| --- | --- | --- |
+| `nyfi_state_captures` | Optional page | Ledger and comparison IDs, creation dates and ledger sizes |
+| `nyfi_state_find` | `ledger`, optional `text` and `screen` set to `repeat`, or a 25-digit `contract`, page | Contract summaries or payment lines with ZIP hash and line numbers |
+| `nyfi_state_check` | `capture`, optional `status`, page | Recomputed comparison counts and OGS rows or contract summaries |
+
 The implementation covers stdio tool discovery and calls, with the [initialize handshake](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) and [per-request discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/discover). Use the CLI for reviews and exports. A chat completions endpoint alone needs an MCP-capable agent to call tools.

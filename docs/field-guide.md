@@ -7,10 +7,12 @@
 | `state` | [Authorities Budget Office, state authorities](https://data.ny.gov/Transparency/Procurement-Report-for-State-Authorities/ehig-g5x3) | Reported procurement in a fiscal year. Filter by fiscal year end. | A transaction number can refer to an invoice or internal contract. |
 | `local` | [Authorities Budget Office, local authorities](https://data.ny.gov/Transparency/Procurement-Report-for-Local-Authorities/8w5p-k45m) | Reported procurement in a fiscal year. Filter by fiscal year end. | Dollar fields can be text or absent. The feed lacks cumulative spending. |
 | `nyc` | [DCAS, Recent Contract Awards](https://data.cityofnewyork.us/d/qyyg-4tf5) | City Record notice. Filter by publication start. | An award notice gives no proof of payment. PINs can recur. |
+| `state-ledger` and `state-match` | [OSC Open Book](https://www.osc.ny.gov/open-book-new-york) | State agency payments by starting fiscal year and selected contract histories. | [State matching revision 1](state-payments.md#matching-revision-1) holds mixed references. Keep authority filings separate. |
+| `state-ogs` | [OGS capital project payments](https://data.ny.gov/d/rb9h-9fit) | Construction and professional service payments by fiscal quarter. | Check quarter coverage, missing adjustments and ambiguous vouchers. |
 
 These sources cover part of New York public purchasing. They exclude many programs, businesses and transactions. The authority reports are self-reported. The [publisher's overview](https://data.ny.gov/api/views/8w5p-k45m/files/e3205bd6-e8c6-4114-8359-7be0b1899f3a?download=true&filename=ABO_ProcurementReportforLocalAuthorities_Overview.pdf) describes reporting thresholds, omissions and revisions. A reporting threshold is no basis for assuming a bidding requirement. Read the current [Open NY terms](https://data.ny.gov/d/77gx-ii52), [NYC Open Data terms](https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje) and dataset-specific notes before collecting or sharing data.
 
-Use documented public endpoints. Respect usage limits, access conditions, privacy requirements and denials. Do not bypass logins, blocks, fees or controls. The built-in queries select narrow fields and omit dedicated phone, email and address columns. Free text and vendor labels can still contain personal information.
+Use public endpoints. Respect usage limits, access conditions, privacy requirements and denials. Do not bypass logins, blocks, fees or controls. The portal queries select narrow fields. The separate state ledger workflow retains a full annual export and selected contract pages. Free text and vendor labels can contain personal information.
 
 ## Interpret a run
 

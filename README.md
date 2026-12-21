@@ -41,6 +41,17 @@ Replace the uppercase IDs with values from the board. A plain run selects up to 
 
 ## Check contracts and payments
 
+For **New York State agency payments**, use the [state payment guide](docs/state-payments.md). Index an annual OSC ZIP, search its full contract IDs offline, check a small set against amendment histories and compare OGS capital payments at the transaction level. The year is the starting April year. Annual files can be large and contain sensitive public records.
+
+```sh
+python3 -m nyfi state-ledger --year 2023
+python3 -m nyfi state-find --ledger LEDGER --repeat
+python3 -m nyfi state-match --ledger LEDGER --sample
+python3 -m nyfi state-ogs --ledger LEDGER
+```
+
+Replace `LEDGER` with the first command's capture ID. The last two commands contact public sources. Reports stay in `private/`. These checks have separate coverage from the public authority and city workflows.
+
 Use the [reconciliation guide](docs/reconciliation.md) to compare notices to NYC contract registrations, reconcile spending by financial document ID and check earlier state filings. You can also attach a public source with its acquisition receipt and a page-specific observation. Refresh the offline board with `python3 -m nyfi report` and select **With checks**. The original leads stay available for comparison.
 
 ## Optional local model
@@ -57,7 +68,7 @@ Alternatively save `{"port": 8080, "model": "MODEL_ID"}` in **`private/model.jso
 
 ## Connect a local agent
 
-Run the included [read-only MCP server](docs/mcp.md) over stdio. The `nyfi-mcp` launcher exposes four tools for listing, verifying, searching and inspecting saved runs. By default the agent can see only the synthetic demo through these tools. Start with `--live` to read real captures in a trusted local client.
+Run the included [read-only MCP server](docs/mcp.md) over stdio. The `nyfi-mcp` launcher exposes four tools for listing, verifying, searching and inspecting saved runs. By default the agent can see only the synthetic demo through these tools. Start with `--live` to read real captures in a trusted local client. Add `--state` to opt into three additional tools for saved state agency payments.
 
 ## Keep the public repository clean
 

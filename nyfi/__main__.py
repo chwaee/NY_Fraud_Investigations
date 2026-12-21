@@ -8,8 +8,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from . import VERSION, cases, checks, demo, discovery, report, sources
-from .store import check_id, get, load_capture
+from . import VERSION, cases, checks, demo, discovery, report, sources, state_checks, state_ledger, state_report
+from .store import atomic, check_id, encode, get, load_capture
 
 ROOT = Path(__file__).resolve().parent.parent / "private"
 
@@ -61,6 +61,32 @@ def parser():
     ref.add_argument("--note-file", required=True, type=Path)
     offline = subs.add_parser("reconcile", help="replay a saved comparison offline")
     offline.add_argument("capture")
+    ingest = subs.add_parser("state-ledger", help="index an OSC state agency fiscal-year payment ZIP")
+    ingest.add_argument("--year", type=bounded(2012, 2099), required=True, help="starting April year")
+    ingest.add_argument("--archive", type=Path, help="existing OSC export for offline import")
+    ingest.add_argument("--receipt", type=Path, help="optional original acquisition receipt")
+    for name, help_text in [
+        ("state-index", "rebuild an OSC payment index offline"),
+        ("state-find", "search local state contract IDs or inspect their payments"),
+        ("state-match", "compare up to 12 direct IDs with public OSC contract histories"),
+        ("state-ogs", "compare an OSC year with OGS capital project payments"),
+    ]:
+        action = subs.add_parser(name, help=help_text)
+        action.add_argument("--ledger", required=True, help="state-ledger capture ID")
+        if name == "state-find":
+            action.add_argument("--query-file", type=Path, help="private UTF-8 substring of unit, payee or document")
+            action.add_argument("--repeat", action="store_true", help="IDs with same-day equal amounts")
+            action.add_argument("--contract", help="list payments for a full ID")
+            action.add_argument("--limit", type=bounded(1, 500), default=50)
+            action.add_argument("--offset", type=bounded(0, 10000000), default=0)
+        if name == "state-match":
+            action.add_argument("--sample", action="store_true", help="deterministic repeat and comparison groups")
+            action.add_argument("contracts", nargs="*")
+    state = subs.add_parser("state-replay", help="rebuild a state comparison offline")
+    state.add_argument("capture")
+    trace = subs.add_parser("state-trace", help="check OGS amount gaps against a complete local year")
+    trace.add_argument("--ogs", required=True, help="OGS comparison capture ID")
+    trace.add_argument("--ledger", required=True, help="ledger to scan, including blank contract IDs")
     for name, description in [
         ("report", "rebuild the offline board and SQLite index"),
         ("review", "append a human review to a lead"),
@@ -99,6 +125,20 @@ def verify(root):
     for p in (root / "checks").glob("*/manifest.json"):
         checks.replay(root, p.parent.name)
         count += 1
+    for p in (root / "ledgers").glob("*/manifest.json"):
+        state_ledger.connect(root, p.parent.name)[2].close()
+        count += 1
+    for p in (root / "state_checks").glob("*/manifest.json"):
+        path, r = state_checks.replay(root, p.parent.name)
+        saved = path / "results.json"
+        if saved.exists() and saved.read_bytes() != encode(r):
+            raise ValueError(f"State results differ from replay. Check {path.name} before regenerating.")
+        for trace in path.glob("trace-*.json"):
+            lid = check_id(trace.stem.removeprefix("trace-"))
+            _, data = state_checks.trace(root, path.name, lid)
+            if trace.read_bytes() != encode(data):
+                raise ValueError(f"Trace differs from replay for {path.name} and {lid}")
+        count += 1
     if not count:
         raise ValueError("No captures available to verify")
     print(f"Verified {count} capture(s) and all present review histories and packets.")
@@ -108,7 +148,8 @@ def main(argv=None):
     os.umask(0o077)
     args = parser().parse_args(argv)
     cmd = args.command
-    if args.demo and cmd in {"run", "discover", "tag", "register", "payments", "history"}:
+    if args.demo and cmd in {"run", "discover", "tag", "register", "payments", "history",
+                             "state-match", "state-ogs", "state-ledger"}:
         raise ValueError("Network commands cannot run in the demo workspace")
     root = ROOT / "demo" if args.demo or cmd == "demo" else ROOT
     if root.is_symlink() or ROOT.is_symlink():
@@ -116,6 +157,31 @@ def main(argv=None):
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     if cmd == "verify":
         return verify(root)
+    if cmd == "state-ledger":
+        lid = state_ledger.acquire(root, args.year, args.archive, args.receipt)
+        return state_report.overview(root, lid)
+    if cmd == "state-index":
+        return state_report.overview(root, args.ledger, rebuild=True)
+    if cmd == "state-find":
+        query = args.query_file.read_text(encoding="utf-8").strip() if args.query_file else ""
+        if args.query_file and not 1 <= len(query) <= 200:
+            raise ValueError("Supply a search string of 1–200 characters")
+        return state_report.search(root, args.ledger, query, args.repeat, args.contract, args.limit, args.offset)
+    if cmd == "state-match":
+        if args.sample and args.contracts:
+            raise ValueError("Choose either --sample or explicit IDs")
+        cid = state_checks.capture(root, args.ledger, args.contracts, pilot=args.sample)
+        return state_report.render(root, cid)
+    if cmd == "state-ogs":
+        return state_report.render(root, state_checks.capture(root, args.ledger, ogs=True))
+    if cmd == "state-replay":
+        return state_report.render(root, args.capture)
+    if cmd == "state-trace":
+        path, data = state_checks.trace(root, args.ogs, args.ledger)
+        target = path / f"trace-{check_id(args.ledger)}.json"
+        atomic(target, encode(data), replace=True)
+        print("Scanned", data["rows"], "rows ·", len(data["items"]), "amount gaps ·", target)
+        return
     if cmd == "register":
         return checks.render(root, checks.register(root, args.run, args.agency, args.year))
     if cmd == "payments":
