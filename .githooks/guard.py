@@ -4,7 +4,7 @@ import subprocess
 import sys
 
 PUBLIC = re.compile(
-    r"(?:AGENTS\.md|LICENSE|README\.md|nyfi-mcp|\.gitignore|"
+    r"(?:AGENTS\.md|LICENSE|README\.md|nyfi-mcp|check-release|\.gitignore|"
     r"\.github/workflows/test\.yml|\.githooks/(?:guard\.py|pre-commit|pre-push)|"
     r"nyfi/(?:[a-z_]+\.py|board\.html)|tests/test_[a-z_]+\.py|docs/[A-Za-z_-]+\.md)"
 )

@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""Run the committed project offline in a disposable checkout without private data."""
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+def check():
+    project = Path(__file__).resolve().parent
+    with tempfile.TemporaryDirectory(prefix="nyfi-release-") as temp:
+        root = Path(temp)
+        with (root / "snapshot.tar").open("wb") as archive:
+            subprocess.run(["git", "archive", "HEAD"], cwd=project, stdout=archive, check=True)
+        subprocess.run(["tar", "-xf", "snapshot.tar"], cwd=root, check=True)
+        if (root / "private").exists():
+            raise SystemExit("Unexpected private workspace in archive")
+        for args in (["unittest", "discover", "-s", "tests", "-v"],
+                     ["nyfi", "demo"], ["nyfi", "--demo", "verify"]):
+            subprocess.run([sys.executable, "-m", *args], cwd=root, check=True)
+
+
+if __name__ == "__main__":
+    check()

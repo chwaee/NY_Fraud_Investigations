@@ -5,6 +5,7 @@
 !/AGENTS.md
 !/LICENSE
 !/nyfi-mcp
+!/check-release
 !/nyfi/
 /nyfi/*
 !/nyfi/*.py
@@ -15,11 +16,6 @@
 !/docs/
 /docs/*
 !/docs/*.md
-!/.github/
-/.github/*
-!/.github/workflows/
-/.github/workflows/*
-!/.github/workflows/test.yml
 !/.githooks/
 /.githooks/*
 !/.githooks/pre-commit
