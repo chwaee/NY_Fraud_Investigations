@@ -4,11 +4,13 @@ import http.client
 import json
 import os
 import sqlite3
+import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
 
-from . import VERSION, cases, checks, demo, discovery, report, sources, state_checks, state_ledger, state_report
+from . import (VERSION, cases, checks, demo, discovery, oversight, oversight_report,
+               report, sources, state_checks, state_ledger, state_report)
 from .store import atomic, check_id, encode, get, load_capture
 
 ROOT = Path(__file__).resolve().parent.parent / "private"
@@ -87,6 +89,31 @@ def parser():
     trace = subs.add_parser("state-trace", help="check OGS amount gaps against a complete local year")
     trace.add_argument("--ogs", required=True, help="OGS comparison capture ID")
     trace.add_argument("--ledger", required=True, help="ledger to scan, including blank contract IDs")
+    subs.add_parser("oversight-registry", help="capture the public OGS and full DOL lists")
+    subs.add_parser("audit-index", help="capture links from two public OSC audit indexes")
+    ac = subs.add_parser("audit-capture", help="retain selected OSC audit summary pages")
+    ac.add_argument("--urls-file", type=Path, required=True, help="private UTF-8 file, one report URL per line")
+    pdf = subs.add_parser("audit-documents", help="retain linked audit PDFs and extract local page text")
+    pdf.add_argument("--library", required=True)
+    match = subs.add_parser("oversight-match", help="compare a registry with a saved state ledger offline")
+    match.add_argument("--registry", required=True)
+    match.add_argument("--ledger", required=True)
+    wcb = subs.add_parser("oversight-wcb", help="query WCB for unresolved OGS vendor labels")
+    wcb.add_argument("--ogs", required=True)
+    ctx = subs.add_parser("oversight-context", help="cross-reference OGS amount gaps with audits and registry names")
+    ctx.add_argument("--ogs", required=True)
+    ctx.add_argument("--library", required=True)
+    ctx.add_argument("--registry", required=True)
+    ctx.add_argument("--documents")
+    ctx.add_argument("--histories", nargs="*", default=[])
+    award = subs.add_parser("oversight-awards", help="compare saved original approvals with determination dates")
+    award.add_argument("--match", required=True)
+    award.add_argument("--histories", required=True, nargs="+")
+    replay = subs.add_parser("oversight-replay", help="rebuild an oversight report offline")
+    replay.add_argument("capture")
+    find = subs.add_parser("audit-find", help="search literal text in a saved audit capture")
+    find.add_argument("capture")
+    find.add_argument("--query-file", type=Path, required=True)
     for name, description in [
         ("report", "rebuild the offline board and SQLite index"),
         ("review", "append a human review to a lead"),
@@ -139,6 +166,9 @@ def verify(root):
             if trace.read_bytes() != encode(data):
                 raise ValueError(f"Trace differs from replay for {path.name} and {lid}")
         count += 1
+    for p in (root / "oversight").glob("*/manifest.json"):
+        oversight.verify(root, p.parent.name)
+        count += 1
     if not count:
         raise ValueError("No captures available to verify")
     print(f"Verified {count} capture(s) and all present review histories and packets.")
@@ -149,7 +179,8 @@ def main(argv=None):
     args = parser().parse_args(argv)
     cmd = args.command
     if args.demo and cmd in {"run", "discover", "tag", "register", "payments", "history",
-                             "state-match", "state-ogs", "state-ledger"}:
+                             "state-match", "state-ogs", "state-ledger", "oversight-registry",
+                             "audit-index", "audit-capture", "audit-documents", "oversight-wcb"}:
         raise ValueError("Network commands cannot run in the demo workspace")
     root = ROOT / "demo" if args.demo or cmd == "demo" else ROOT
     if root.is_symlink() or ROOT.is_symlink():
@@ -157,6 +188,30 @@ def main(argv=None):
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     if cmd == "verify":
         return verify(root)
+    if cmd == "audit-find":
+        return oversight_report.search(root, args.capture, args.query_file.read_text(encoding="utf-8").strip())
+    if cmd in {"oversight-registry", "audit-index", "audit-capture", "audit-documents",
+               "oversight-match", "oversight-wcb", "oversight-context", "oversight-awards", "oversight-replay"}:
+        if cmd == "oversight-registry":
+            cid = oversight.source.registry(root)
+        elif cmd == "audit-index":
+            cid = oversight.audit_index(root)
+        elif cmd == "audit-capture":
+            cid = oversight.audit_capture(root, [s.strip() for s in args.urls_file.read_text(encoding="utf-8").splitlines()
+                                                 if s.strip()])
+        elif cmd == "audit-documents":
+            cid = oversight.audit_documents(root, args.library)
+        elif cmd == "oversight-match":
+            cid = oversight.registry_match(root, args.registry, args.ledger)
+        elif cmd == "oversight-wcb":
+            cid = oversight.wcb_capture(root, args.ogs)
+        elif cmd == "oversight-context":
+            cid = oversight.context_capture(root, args.library, args.registry, args.ogs, args.histories, args.documents)
+        elif cmd == "oversight-awards":
+            cid = oversight.award_capture(root, args.match, args.histories)
+        else:
+            cid = args.capture
+        return oversight_report.render(root, cid)
     if cmd == "state-ledger":
         lid = state_ledger.acquire(root, args.year, args.archive, args.receipt)
         return state_report.overview(root, lid)
@@ -253,7 +308,7 @@ def main(argv=None):
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, OSError, sqlite3.Error, http.client.HTTPException,
+    except (ValueError, OSError, sqlite3.Error, http.client.HTTPException, subprocess.SubprocessError,
             KeyError, TypeError, IndexError) as error:
         print(f"nyfi: {error}", file=sys.stderr)
         sys.exit(1)

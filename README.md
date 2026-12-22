@@ -54,6 +54,17 @@ Replace `LEDGER` with the first command's capture ID. The last two commands cont
 
 Use the [reconciliation guide](docs/reconciliation.md) to compare notices to NYC contract registrations, reconcile spending by financial document ID and check earlier state filings. You can also attach a public source with its acquisition receipt and a page-specific observation. Refresh the offline board with `python3 -m nyfi report` and select **With checks**. The original leads stay available for comparison.
 
+## Compare oversight records
+
+Use the [oversight guide](docs/oversight.md) to capture OGS responsibility determinations, the DOL debarment list and selected OSC audits. Compare names and dates against saved state payments, preserve audit follow-ups and search PDF page text locally. Reports explain identity and coverage gaps. Capture and comparison are separate commands.
+
+```sh
+python3 -m nyfi oversight-registry
+python3 -m nyfi oversight-match --registry SNAPSHOT --ledger LEDGER
+python3 -m nyfi audit-index
+python3 -m nyfi audit-capture --urls-file private/audit-urls.txt
+```
+
 ## Optional local model
 
 `discover` saves catalog metadata and ranks candidates by the presence of party, money, identifier and time fields. These hints are imperfect. Verify who published a dataset, what a row represents and whether it can be used for the proposed purpose.
@@ -68,7 +79,7 @@ Alternatively save `{"port": 8080, "model": "MODEL_ID"}` in **`private/model.jso
 
 ## Connect a local agent
 
-Run the included [read-only MCP server](docs/mcp.md) over stdio. The `nyfi-mcp` launcher exposes four tools for listing, verifying, searching and inspecting saved runs. By default the agent can see only the synthetic demo through these tools. Start with `--live` to read real captures in a trusted local client. Add `--state` to opt into three additional tools for saved state agency payments.
+Run the included [read-only MCP server](docs/mcp.md) over stdio. The `nyfi-mcp` launcher exposes four tools for listing, verifying, searching and inspecting saved runs. By default the agent can see only the synthetic demo through these tools. Start with `--live` to read real captures in a trusted local client. Add `--state` for saved state payments or `--oversight` for saved audit and responsibility context. Each flag enables three additional tools.
 
 ## Keep the public repository clean
 

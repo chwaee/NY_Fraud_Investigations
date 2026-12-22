@@ -50,3 +50,15 @@ Use `nyfi-mcp --live --state` only if the client may see public payee, vendor an
 | `nyfi_state_check` | `capture`, optional `status`, page | Recomputed comparison counts and OGS rows or contract summaries |
 
 The implementation covers stdio tool discovery and calls, with the [initialize handshake](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) and [per-request discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/discover). Use the CLI for reviews and exports. A chat completions endpoint alone needs an MCP-capable agent to call tools.
+
+### Optional oversight access
+
+Use `nyfi-mcp --live --oversight` to expose saved [oversight captures](oversight.md). This flag is independent of `--state`. The client may receive public vendor labels, names on responsibility lists, source citations and audit text excerpts. Leave it off unless that disclosure is appropriate for the agent session.
+
+| Tool | Inputs | Returns |
+| --- | --- | --- |
+| `nyfi_oversight_captures` | Optional page | Snapshot and comparison IDs, modes and capture times |
+| `nyfi_oversight_read` | `capture`, optional page | Replayed results with source citations, excluding full text and payment examples |
+| `nyfi_audit_search` | `capture`, literal `text` of 4–120 characters, optional page | Matching summary or PDF page references with bounded excerpts |
+
+These tools do not acquire records, execute a PDF extractor, rebuild a missing state index or generate reports. The same pagination and result size limits apply. An incomplete local index produces an error.

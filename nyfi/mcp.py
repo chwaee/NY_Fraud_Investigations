@@ -9,7 +9,7 @@ from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
 
-from . import VERSION, state_checks, state_ledger
+from . import VERSION, oversight, state_checks, state_ledger
 from .rules import RULES, RULE_VERSION, analyze
 from .sources import SOURCES, read_rows
 from .store import load_capture
@@ -57,6 +57,14 @@ STATE_TOOLS = {tool["name"]: tool for tool in (
           "screen": {"type": "string", "enum": ["repeat"]}, **PAGE}, ("ledger",)),
     spec("nyfi_state_check", "Replay a saved comparison. Return OGS rows or OSC contract summaries by status.",
          {"capture": ID, "status": {"type": "string", "maxLength": 32}, **PAGE}, ("capture",)),
+)}
+
+OVERSIGHT_TOOLS = {tool["name"]: tool for tool in (
+    spec("nyfi_oversight_captures", "List saved oversight snapshots, libraries and comparison IDs.", PAGE),
+    spec("nyfi_oversight_read", "Replay saved oversight context with source citations. Name matches need identity review.",
+         {"capture": ID, **PAGE}, ("capture",)),
+    spec("nyfi_audit_search", "Find literal text in retained audit summaries or PDF page text. No network or inference.",
+         {"capture": ID, "text": {"type": "string", "maxLength": 120}, **PAGE}, ("capture", "text")),
 )}
 
 
@@ -118,6 +126,23 @@ def state_results(root, name, args):
 
 def execute(root, name, args, tools=TOOLS):
     validate(name, args, tools)
+    if name in OVERSIGHT_TOOLS:
+        if name == "nyfi_oversight_captures":
+            rows = []
+            for f in (root / "oversight").glob("*/manifest.json"):
+                path, m = load_capture(root, "oversight", f.parent.name)
+                rows.append(dict(capture=path.name, mode=m["options"]["mode"], created=m["created"]))
+            return page(sorted(rows, key=lambda r: r["created"], reverse=True), args)
+        _, data = oversight.replay(root, args["capture"], allow_build=False)
+        items = data["items"]
+        if name == "nyfi_audit_search":
+            if data["mode"] not in ("audits", "audit_documents") or len(args["text"].strip()) < 4:
+                raise ValueError
+            items = [dict(i, snippets=oversight.snippets(i["body"], args["text"])) for i in items]
+            items = [i for i in items if i["snippets"]]
+        items = [{k: v for k, v in i.items() if k not in ("body", "examples")} for i in items]
+        return dict(capture=data["capture"], mode=data["mode"], revision=data["revision"],
+                    caution=NOTICE, **page(items, args))
     if name in STATE_TOOLS:
         return state_results(root, name, args)
     if name == "nyfi_runs":
@@ -221,12 +246,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true", help="read stored public captures instead of the demo")
     parser.add_argument("--state", action="store_true", help="also expose state agency payment extracts with --live")
+    parser.add_argument("--oversight", action="store_true", help="also expose saved oversight context with --live")
     args = parser.parse_args()
-    if args.state and not args.live:
-        parser.error("--state requires --live")
+    if (args.state or args.oversight) and not args.live:
+        parser.error("--state and --oversight require --live")
     root = Path(__file__).resolve().parent.parent / "private"
-    serve(root if args.live else root / "demo", sys.stdin.buffer, sys.stdout,
-          TOOLS | STATE_TOOLS if args.state else TOOLS)
+    tools = TOOLS | (STATE_TOOLS if args.state else {}) | (OVERSIGHT_TOOLS if args.oversight else {})
+    serve(root if args.live else root / "demo", sys.stdin.buffer, sys.stdout, tools)
 
 
 if __name__ == "__main__":
