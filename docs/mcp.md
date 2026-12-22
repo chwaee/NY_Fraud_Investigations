@@ -62,3 +62,15 @@ Use `nyfi-mcp --live --oversight` to expose saved [oversight captures](oversight
 | `nyfi_audit_search` | `capture`, literal `text` of 4–120 characters, optional page | Matching summary or PDF page references with bounded excerpts |
 
 These tools do not acquire records, execute a PDF extractor, rebuild a missing state index or generate reports. The same pagination and result size limits apply. An incomplete local index produces an error.
+
+### Optional county and evidence access
+
+Use `nyfi-mcp --live --research` to expose the [county and evidence workflow](county-evidence.md). The three tools read saved records without creating artifacts or starting acquisition.
+
+| Tool | Inputs | Returns |
+| --- | --- | --- |
+| `nyfi_research_captures` | Optional page | County capture and claim IDs, modes and capture times |
+| `nyfi_county_search` | `capture`, literal `text` of 4–120 characters, optional page | Page references, original hashes and bounded excerpts |
+| `nyfi_claim_evidence` | `claim`, optional page | Quoted passages, source citations, position and assessment status labels |
+
+Claim notes, assessment reasons, acquisition questions and review history are excluded. Evidence remains potentially sensitive. Use an authorized client and review its forwarding and logging behavior.

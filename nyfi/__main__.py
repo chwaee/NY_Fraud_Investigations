@@ -9,8 +9,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from . import (VERSION, cases, checks, demo, discovery, oversight, oversight_report,
-               report, sources, state_checks, state_ledger, state_report)
+from . import (VERSION, cases, checks, county, demo, discovery, evidence, oversight, oversight_report,
+               report, research_report, sources, state_checks, state_ledger, state_report)
 from .store import atomic, check_id, encode, get, load_capture
 
 ROOT = Path(__file__).resolve().parent.parent / "private"
@@ -114,6 +114,31 @@ def parser():
     find = subs.add_parser("audit-find", help="search literal text in a saved audit capture")
     find.add_argument("capture")
     find.add_argument("--query-file", type=Path, required=True)
+    idx = subs.add_parser("county-index", help="capture county-related OSC or Erie audit catalogs")
+    idx.add_argument("--source", choices=list(county.SOURCES), default="osc")
+    idx.add_argument("--pages", type=bounded(1, 8), default=1)
+    collect = subs.add_parser("county-capture", help="retain selected reports from a saved county index")
+    collect.add_argument("--index", required=True)
+    collect.add_argument("--urls-file", type=Path, required=True)
+    docs = subs.add_parser("county-documents", help="retain county PDF attachments and extract page text")
+    docs.add_argument("--library", required=True)
+    cr = subs.add_parser("county-crossref", help="search county pages for saved state contract names and IDs")
+    cr.add_argument("--documents", required=True)
+    cr.add_argument("--histories", required=True, nargs="+")
+    for name in ("county-replay", "county-find"):
+        action = subs.add_parser(name, help="replay or search a county audit capture offline")
+        action.add_argument("capture")
+        if name == "county-find":
+            action.add_argument("--query-file", type=Path, required=True)
+    create = subs.add_parser("claim-create", help="create a private statement and acquisition questions")
+    create.add_argument("--record-file", type=Path, required=True)
+    for name in ("claim-add", "claim-review", "claim-report", "claim-checkpoint"):
+        action = subs.add_parser(name, help="link, review or inspect evidence for one private claim")
+        action.add_argument("claim")
+        if name == "claim-review":
+            action.add_argument("evidence")
+        if name in ("claim-add", "claim-review"):
+            action.add_argument("--record-file", type=Path, required=True)
     for name, description in [
         ("report", "rebuild the offline board and SQLite index"),
         ("review", "append a human review to a lead"),
@@ -169,6 +194,17 @@ def verify(root):
     for p in (root / "oversight").glob("*/manifest.json"):
         oversight.verify(root, p.parent.name)
         count += 1
+    for p in (root / "county").glob("*/manifest.json"):
+        county.verify(root, p.parent.name)
+        count += 1
+    for p in (root / "claims").glob("*/manifest.json"):
+        evidence.verify(root, p.parent.name)
+        count += 1
+    for p in (root / "claim_checkpoints").glob("*/manifest.json"):
+        evidence.verify_checkpoint(root, p.parent.name)
+        count += 1
+    for p in (root / "acquisitions").glob("*.json"):
+        county.verify_attempt(root, p.stem)
     if not count:
         raise ValueError("No captures available to verify")
     print(f"Verified {count} capture(s) and all present review histories and packets.")
@@ -180,7 +216,8 @@ def main(argv=None):
     cmd = args.command
     if args.demo and cmd in {"run", "discover", "tag", "register", "payments", "history",
                              "state-match", "state-ogs", "state-ledger", "oversight-registry",
-                             "audit-index", "audit-capture", "audit-documents", "oversight-wcb"}:
+                             "audit-index", "audit-capture", "audit-documents", "oversight-wcb",
+                             "county-index", "county-capture", "county-documents"}:
         raise ValueError("Network commands cannot run in the demo workspace")
     root = ROOT / "demo" if args.demo or cmd == "demo" else ROOT
     if root.is_symlink() or ROOT.is_symlink():
@@ -188,6 +225,33 @@ def main(argv=None):
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     if cmd == "verify":
         return verify(root)
+    if cmd.startswith("claim-"):
+        if cmd == "claim-create":
+            cid = evidence.create(root, json.loads(args.record_file.read_bytes()))
+        else:
+            cid = args.claim
+            if cmd in ("claim-add", "claim-review"):
+                eid = evidence.append(root, cid, json.loads(args.record_file.read_bytes()),
+                                      args.evidence if cmd == "claim-review" else None)
+                print("Evidence event", eid)
+            elif cmd == "claim-checkpoint":
+                print("Claim checkpoint", evidence.checkpoint(root, cid))
+        return research_report.claim_view(root, cid)
+    if cmd.startswith("county-"):
+        if cmd == "county-find":
+            return research_report.county_search(root, args.capture, args.query_file.read_text(encoding="utf-8").strip())
+        if cmd == "county-index":
+            cid = county.index(root, args.source, args.pages)
+        elif cmd == "county-capture":
+            cid = county.capture(root, args.index, [s.strip() for s in args.urls_file.read_text(encoding="utf-8").splitlines()
+                                                   if s.strip()])
+        elif cmd == "county-documents":
+            cid = county.documents(root, args.library)
+        elif cmd == "county-crossref":
+            cid = county.crossref(root, args.documents, args.histories)
+        else:
+            cid = args.capture
+        return research_report.county_view(root, cid)
     if cmd == "audit-find":
         return oversight_report.search(root, args.capture, args.query_file.read_text(encoding="utf-8").strip())
     if cmd in {"oversight-registry", "audit-index", "audit-capture", "audit-documents",

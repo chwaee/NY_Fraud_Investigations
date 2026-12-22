@@ -9,7 +9,7 @@ from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
 
-from . import VERSION, oversight, state_checks, state_ledger
+from . import VERSION, county, evidence, oversight, state_checks, state_ledger
 from .rules import RULES, RULE_VERSION, analyze
 from .sources import SOURCES, read_rows
 from .store import load_capture
@@ -65,6 +65,14 @@ OVERSIGHT_TOOLS = {tool["name"]: tool for tool in (
          {"capture": ID, **PAGE}, ("capture",)),
     spec("nyfi_audit_search", "Find literal text in retained audit summaries or PDF page text. No network or inference.",
          {"capture": ID, "text": {"type": "string", "maxLength": 120}, **PAGE}, ("capture", "text")),
+)}
+
+RESEARCH_TOOLS = {tool["name"]: tool for tool in (
+    spec("nyfi_research_captures", "List saved county audit captures and claim IDs, without analyst notes.", PAGE),
+    spec("nyfi_county_search", "Find literal text in saved county report pages with original hashes and PDF locators.",
+         {"capture": ID, "text": {"type": "string", "maxLength": 120}, **PAGE}, ("capture", "text")),
+    spec("nyfi_claim_evidence", "Inspect quoted evidence and assessment status labels. Notes, reasons and history are excluded.",
+         {"claim": ID, **PAGE}, ("claim",)),
 )}
 
 
@@ -126,6 +134,33 @@ def state_results(root, name, args):
 
 def execute(root, name, args, tools=TOOLS):
     validate(name, args, tools)
+    if name in RESEARCH_TOOLS:
+        if name == "nyfi_research_captures":
+            items = []
+            for kind in ("county", "claims"):
+                for file in (root/kind).glob("*/manifest.json"):
+                    path, m = load_capture(root, kind, file.parent.name)
+                    items.append(dict(capture=path.name, kind=kind, created=m["created"],
+                                      mode=m["options"].get("mode", "claim")))
+            return page(sorted(items, key=lambda i: i["created"], reverse=True), args)
+        if name == "nyfi_claim_evidence":
+            _, data = evidence.replay(root, args["claim"])
+            items = [dict(id=i["id"], stance=i["stance"], authorship=i["authorship"],
+                          quote=i["quote"], citation=i["citation"],
+                          assessments={k:v["status"] for k,v in i["assessments"].items()}) for i in data["items"]]
+            return dict(claim=data["claim"], review_gaps=data["review_gaps"],
+                        distinct_originals=data["distinct_originals"], source_families=data["source_families"],
+                        publishers=data["publishers"], caution=NOTICE, **page(items,args))
+        _, data = county.replay(root,args["capture"])
+        if data["mode"] not in ("reports","documents") or len(args["text"].strip()) < 4:
+            raise ValueError
+        items = []
+        for n,i in enumerate(data["items"]):
+            excerpts = oversight.snippets(i["body"],args["text"])
+            if excerpts:
+                items.append(dict(item=n,page=i.get("page"),source_sha=i["source_sha"],
+                                  publisher=i["publisher"],url=i["url"],snippets=excerpts))
+        return dict(capture=data["capture"], caution=NOTICE, **page(items,args))
     if name in OVERSIGHT_TOOLS:
         if name == "nyfi_oversight_captures":
             rows = []
@@ -247,11 +282,13 @@ def main():
     parser.add_argument("--live", action="store_true", help="read stored public captures instead of the demo")
     parser.add_argument("--state", action="store_true", help="also expose state agency payment extracts with --live")
     parser.add_argument("--oversight", action="store_true", help="also expose saved oversight context with --live")
+    parser.add_argument("--research", action="store_true", help="also expose county records and quoted claim evidence with --live")
     args = parser.parse_args()
-    if (args.state or args.oversight) and not args.live:
-        parser.error("--state and --oversight require --live")
+    if (args.state or args.oversight or args.research) and not args.live:
+        parser.error("--state, --oversight and --research require --live")
     root = Path(__file__).resolve().parent.parent / "private"
-    tools = TOOLS | (STATE_TOOLS if args.state else {}) | (OVERSIGHT_TOOLS if args.oversight else {})
+    tools = (TOOLS | (STATE_TOOLS if args.state else {}) | (OVERSIGHT_TOOLS if args.oversight else {})
+             | (RESEARCH_TOOLS if args.research else {}))
     serve(root if args.live else root / "demo", sys.stdin.buffer, sys.stdout, tools)
 
 

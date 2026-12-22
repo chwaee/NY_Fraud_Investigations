@@ -65,6 +65,18 @@ python3 -m nyfi audit-index
 python3 -m nyfi audit-capture --urls-file private/audit-urls.txt
 ```
 
+## Add county audits and review evidence
+
+Use the [county and evidence guide](docs/county-evidence.md) to collect OSC county-related audits and Erie County-issued reports, search retained PDF pages and cross-reference saved state contract histories. A private claim can link exact passages or payment lines, record contrary evidence and track identity, time, directness and independence assessments.
+
+```sh
+python3 -m nyfi county-index --source osc --pages 2
+python3 -m nyfi county-index --source erie
+python3 -m nyfi claim-create --record-file private/claim.json
+```
+
+Reports show source hashes, page locators, acquisition questions and review gaps. Checkpoints preserve review history for later verification. Every new record stays in `private/`.
+
 ## Optional local model
 
 `discover` saves catalog metadata and ranks candidates by the presence of party, money, identifier and time fields. These hints are imperfect. Verify who published a dataset, what a row represents and whether it can be used for the proposed purpose.
@@ -79,7 +91,7 @@ Alternatively save `{"port": 8080, "model": "MODEL_ID"}` in **`private/model.jso
 
 ## Connect a local agent
 
-Run the included [read-only MCP server](docs/mcp.md) over stdio. The `nyfi-mcp` launcher exposes four tools for listing, verifying, searching and inspecting saved runs. By default the agent can see only the synthetic demo through these tools. Start with `--live` to read real captures in a trusted local client. Add `--state` for saved state payments or `--oversight` for saved audit and responsibility context. Each flag enables three additional tools.
+Run the included [read-only MCP server](docs/mcp.md) over stdio. The `nyfi-mcp` launcher exposes four tools for listing, verifying, searching and inspecting saved runs. By default the agent can see only the synthetic demo through these tools. Start with `--live` to read real captures in a trusted local client. Add `--state` for saved state payments, `--oversight` for audit and responsibility context or `--research` for county excerpts and quoted claim evidence. Each flag enables three additional tools.
 
 ## Keep the public repository clean
 

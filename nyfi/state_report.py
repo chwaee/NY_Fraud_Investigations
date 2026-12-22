@@ -56,12 +56,12 @@ def table(headers, rows):
     return f"<div><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>"
 
 
-def page(path, title, body):
+def page(path, title, body, *, section="State agency records"):
     html = f"""<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
 <title>{esc(title)}</title><style>{STYLE}</style><main><header>
-<small>NYFI &nbsp; / &nbsp; State agency records &nbsp; / &nbsp; Private</small>
+<small>NYFI &nbsp; / &nbsp; {esc(section)} &nbsp; / &nbsp; Private</small>
 <h1>{esc(title)}</h1>Review questions only. These records cannot establish fraud or verify delivery.</header>
 {body}</main></html>"""
     atomic(path, html.encode(), replace=True)
