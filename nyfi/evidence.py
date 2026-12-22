@@ -93,10 +93,12 @@ def resolve(root, ref):
         if data["mode"] == "audit_documents":
             _, m = oversight.validate(root, ref["capture"])
             _, library = oversight.replay(root, m["options"]["library"])
-            parents = [i["url"] for i in library["items"] if url in i["pdfs"]]
+            parents = [i for i in library["items"] if url in i["pdfs"]]
             if len(parents) != 1:
                 raise ValueError("Audit parent is ambiguous")
-            family = parents[0]
+            parent = parents[0]
+            family = parent["url"]
+            item = dict(item, title=parent["title"], issued=parent["issued"])
     get(root, obj)
     citation = dict(object=obj, extraction=item.get("extracted"), publisher_id=publisher,
                     publisher=item.get("publisher", "New York State Comptroller"), family=family,

@@ -10,7 +10,7 @@ from collections import Counter
 from pathlib import Path
 
 from . import (VERSION, cases, checks, county, demo, discovery, evidence, oversight, oversight_report,
-               report, research_report, sources, state_checks, state_ledger, state_report)
+               report, research_report, sources, state_checks, state_ledger, state_report, workbench)
 from .store import atomic, check_id, encode, get, load_capture
 
 ROOT = Path(__file__).resolve().parent.parent / "private"
@@ -45,6 +45,13 @@ def parser():
     tags.add_argument("--top", type=bounded(1, 25), default=5)
     subs.add_parser("verify", help="verify local captures, review logs, attachments and packets")
     subs.add_parser("runs", help="list capture IDs and row counts")
+    subs.add_parser("workbench", help="build offline navigation, acquisition gaps and evidence review status")
+    library = subs.add_parser("library-find", help="search verified retained county and state audit text offline")
+    library.add_argument("--query-file", type=Path, required=True, help="private UTF-8 literal phrase")
+    library.add_argument("--kind", choices=["all", "county", "oversight"], default="all")
+    library.add_argument("--limit", type=bounded(1, 200), default=50)
+    library.add_argument("--offset", type=bounded(0, 10000000), default=0)
+    library.add_argument("--allow-partial", action="store_true", help="explicitly omit damaged audit captures and label the search partial")
     registry = subs.add_parser("register", help="compare saved NYC notices with Checkbook registrations")
     registry.add_argument("--run")
     registry.add_argument("--agency", required=True, help="three-digit NYC agency code")
@@ -225,6 +232,13 @@ def main(argv=None):
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     if cmd == "verify":
         return verify(root)
+    if cmd == "workbench":
+        return workbench.build(root)
+    if cmd == "library-find":
+        if args.query_file.stat().st_size > 4096:
+            raise ValueError("Use a UTF-8 query file of at most 4096 bytes")
+        return workbench.find(root, args.query_file.read_text(encoding="utf-8"), args.limit,
+                              args.offset, args.kind, args.allow_partial)
     if cmd.startswith("claim-"):
         if cmd == "claim-create":
             cid = evidence.create(root, json.loads(args.record_file.read_bytes()))

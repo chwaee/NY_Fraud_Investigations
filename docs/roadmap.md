@@ -19,6 +19,8 @@ The [oversight workflow](oversight.md) adds a current responsibility snapshot an
 
 The [county and evidence workflow](county-evidence.md) adds county-issued reports, exact quotation checks, separate evidence assessments and review checkpoints. Extend county coverage one publisher at a time. Validate identity and reporting periods against underlying purchases before treating audit narratives as transaction evidence. Measure extraction gaps and preserve management responses.
 
+The [local workbench](workbench.md) makes retained captures, pending PDFs and extraction gaps visible together. Use its cross-library search to build reproducible citations. The next data-quality experiment should compare original PDF tables and scanned pages with extracted text, recording omissions and corrections while preserving extraction versions. Keep global search scope separate from payment reconciliation and model suggestions.
+
 - Weekly, inspect a small queue and run a focused catalog search. Recheck source freshness before downloading again. Avoid repeated downloads of annual data.
 - Monthly, review the highest-cost sources and false positives, check storage and verify a backup. Log changes and close explained leads.
 - Spend development time on one failure mode at a time. Use synthetic cases in public code review. Change a rule only with a reproducible test, a version increment and documented tradeoffs.

@@ -23,3 +23,5 @@ git config --local core.hooksPath .githooks
 5. The ignore rules and pattern checks cannot recognize every identifying detail. They are local safeguards and are not enforced by the host. Never bypass them to publish an investigation. If information is exposed, stop publishing, restrict access, revoke affected secrets and assess copies and history with the host. Deleting the latest copy alone leaves prior commits intact.
 
 Store the private research separately when moving machines. A clone contains only the software. Test the restore with `python3 -m nyfi verify`. Treat IDs and unencrypted backups as sensitive.
+
+The workbench and global text search also produce private research. Keep `private/index.html` and `private/workbench/` local with the rest of the workspace. They contain source titles, claim statements, capture identifiers, excerpts and diagnostic details. Do not attach their HTML or JSON files to public issues.

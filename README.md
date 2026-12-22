@@ -15,6 +15,20 @@ python3 -m nyfi --demo verify
 
 Open `private/demo/review.html` in a browser. Select a lead and expand **Inspect source records**. The page works offline. All processing runs on the local machine.
 
+## Open the research workbench
+
+```sh
+python3 -m nyfi workbench
+```
+
+Open **`private/index.html`** for capture navigation, county and state audit acquisition gaps and evidence review status. The [workbench guide](docs/workbench.md) explains verification scope and cross-library text search. The command uses retained records with no network or model calls.
+
+```sh
+python3 -m nyfi library-find --query-file private/query.txt
+```
+
+The query file contains a literal phrase. Results retain hashes, PDF pages and quote-ready capture references. Damaged audit captures block search unless an explicitly requested partial search is labelled. All views and searches stay private.
+
 ## Look for data and run the screens
 
 Read the [source notes and terms](docs/field-guide.md#source-register) first. Search terms go to the public catalog. Use broad topics and keep case details out of queries.

@@ -24,7 +24,7 @@ def county_view(root, cid):
             body += f"""<details id="item{n}"><summary>{n} · {esc(i['title'])}</summary><p>{esc(i['publisher'])}
             <br>Published · {esc(i['published'])}<br>Class · {esc(i['classes'])}
             <br>Original SHA-256 · {esc(i['source_sha'])}</p><p>{esc(i['body'])}</p>
-            <a href="{esc(i['url'])}">Publisher source</a></details>"""
+            <a href="{esc(i['url'])}">Publisher source · opens online</a></details>"""
     elif mode == "documents":
         title = "County report page text"
         families = {i["family"] for i in items}
@@ -35,7 +35,8 @@ def county_view(root, cid):
             body += f"""<details id="item{n}"><summary>Item {n} · PDF page {i['page']} · {esc(i['title'])}</summary>
             <p>{esc(i['publisher'])}<br>Original SHA-256 · {esc(i['source_sha'])}
             <br>Text SHA-256 · {esc(i['extracted'])}</p><p>{esc(i['body'])}</p>
-            <a href="{esc(i['url'])}">Publisher PDF</a></details>"""
+            <a href="../../objects/{esc(i['source_sha'])}" download="retained-audit.pdf">Download retained PDF</a>
+            <a href="{esc(i['url'])}">Publisher PDF · opens online</a></details>"""
     elif mode == "crossref":
         title = "County and state contract references"
         body += """<p>These are literal references in the selected page text. A short number or name can recur.
@@ -51,7 +52,7 @@ def county_view(root, cid):
     else:
         raise ValueError("Unknown county view")
     atomic(path/"results.json", encode(data), replace=True)
-    page(path/"review.html", title, body, section="County audit records")
+    page(path/"review.html", title, body, section="County audit records", workspace=root)
     print("County", cid, "·", mode, "·", len(items), "items ·", path/"review.html")
     return path
 
@@ -73,7 +74,7 @@ def county_search(root, cid, query):
     atomic(path/"search.json", encode(result), replace=True)
     body = table(["Item", "PDF page", "Publisher", "Report", "Extract"],
                  ((i["item"], i["page"], i["publisher"], i["title"], " / ".join(i["snippets"])) for i in found))
-    page(path/"search.html", "County audit search", body, section="County audit records")
+    page(path/"search.html", "County audit search", body, section="County audit records", workspace=root)
     print(len(found), "matches ·", path/"search.html")
 
 
@@ -102,14 +103,22 @@ def claim_view(root, cid):
         body += table(["Dimension", "Recorded assessment", "Reason"],
                       ((words(k), words(v["status"]), v["reason"]) for k,v in item["assessments"].items()))
         ref=item["reference"]
-        if ref["kind"] == "county":
-            body += f'<p><a href="../../county/{ref["capture"]}/review.html#item{ref["item"]}">Retained source item</a></p>'
+        if ref["kind"] in ("county", "oversight"):
+            view = root/ref["kind"]/ref["capture"]/"review.html"
+            target = "manifest.json"
+            if view.is_file():
+                target = "review.html"
+                if f'id="item{ref["item"]}"'.encode() in view.read_bytes():
+                    target += f'#item{ref["item"]}'
+            body += f'<p><a href="../../{ref["kind"]}/{ref["capture"]}/{target}">Retained source record</a></p>'
+        suffix = "pdf" if c["locator"].get("pdf_page") else "zip" if ref["kind"] == "payment" else "html"
+        body += f'<p><a href="../../objects/{esc(c["object"])}" download="retained-source.{suffix}">Download retained original</a></p>'
         body += "</details>"
     body += "<section><h2>Append-only review history</h2>"
     body += table(["Recorded", "Event", "Authorship", "Position", "Note"],
                   ((e["recorded"], e["type"], e["authorship"], e["stance"], e["note"]) for e in data["events"]))
     body += "</section>"
     atomic(path/"results.json", encode(data), replace=True)
-    page(path/"review.html", "Evidence review", body, section="Evidence and acquisition")
+    page(path/"review.html", "Evidence review", body, section="Evidence and acquisition", workspace=root)
     print("Claim", cid, "·", len(data["items"]), "citations ·", path/"review.html")
     return path

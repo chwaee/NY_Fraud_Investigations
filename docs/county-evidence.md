@@ -38,6 +38,8 @@ A query is 4–120 characters. Text search ignores case, normalizes whitespace a
 
 Open `private/county/CAPTURE/review.html`. Item numbers are stable within that immutable capture and are distinct from PDF page numbers. Reports show publisher, source class, publication date when available, original SHA-256 and extracted-text hash. Search views are disposable. Original receipts remain separate.
 
+Use the [local workbench](workbench.md) to see acquisition gaps and search retained county and state audit text together. Its result references can be used directly as claim citation locators. The global search keeps extraction versions separate and reports incomplete search coverage explicitly.
+
 ## Record a claim with a bounded period
 
 Save a private JSON file with this structure. This invented example deliberately asks a question.

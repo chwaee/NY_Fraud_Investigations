@@ -67,19 +67,19 @@ def render(root, capture):
         title = "Selected OSC audit library"
         body += "<p>This library contains selected report summary pages. Add the linked PDF attachments with " \
                 "audit-documents for full-text checks, including agency responses and follow-ups.</p>"
-        for item in items:
-            body += f"""<details><summary>{esc(item['title'])} · {esc(item['issued'])}</summary>
+        for n, item in enumerate(items):
+            body += f"""<details id="item{n}"><summary>{esc(item['title'])} · {esc(item['issued'])}</summary>
             <p>{esc(item['agency'])} · {esc(', '.join(item['reports']))}
             <br>Source SHA-256 {esc(item['source'])}</p><p>{esc(item['body'])}</p>
-            <a href="{esc(item['url'])}">Official report page</a></details>"""
+            <a href="{esc(item['url'])}">Official report page · opens online</a></details>"""
     elif mode == "audit_documents":
         title = "Audit attachments and page text"
         body += "<p>Page numbers count PDF pages. Extraction preserves a text copy with its own hash. " \
                 "Check the original PDF for layout, scans and transcription gaps.</p>"
-        for i in items:
-            body += f"""<details><summary>{esc(i['url'].rsplit('/',1)[-1])} · PDF page {i['page']}</summary>
+        for n, i in enumerate(items):
+            body += f"""<details id="item{n}"><summary>{esc(i['url'].rsplit('/',1)[-1])} · PDF page {i['page']}</summary>
             <p>Original SHA-256 {esc(i['source'])} · Text SHA-256 {esc(i['extracted'])}</p>
-            <p>{esc(i['body'])}</p></details>"""
+            <p>{esc(i['body'])}</p><a href="../../objects/{esc(i['source'])}" download="retained-audit.pdf">Download retained PDF</a></details>"""
     elif mode == "audit_index":
         title = "Public audit discovery"
         body += "<p>Links from the two captured OSC indexes. Their coverage is partial. " \
@@ -120,7 +120,7 @@ def render(root, capture):
     else:
         raise ValueError("Unsupported report mode")
     atomic(path / "results.json", encode(data), replace=True)
-    page(path / "review.html", title, body)
+    page(path / "review.html", title, body, section="Oversight records", workspace=root)
     print("Oversight", path.name, "·", mode, "·", len(items), "items ·", path / "review.html")
     return path
 
@@ -142,5 +142,5 @@ def search(root, capture, query):
     body = "<p>Literal search results from this capture.</p>" + table(
         ["Document", "Page", "Matches"], ((r.get("title", r["url"]), r.get("page"),
                                          " / ".join(r["snippets"])) for r in results))
-    page(path / "search.html", "Audit text search", body)
+    page(path / "search.html", "Audit text search", body, section="Oversight records", workspace=root)
     print(len(results), "results ·", path / "search.html")
