@@ -1,39 +1,22 @@
-"""Disposable offline navigation, acquisition gaps and verified audit text search."""
+"""Verified local inventory and literal search over retained audit text."""
 from collections import Counter
-from datetime import datetime, timezone
 import json
 import re
 import shutil
 import sqlite3
 
-from . import VERSION, county, evidence, oversight
+from . import VERSION, county, evidence, oversight, workbench_report
+from .html_report import link as link, stamp as stamp
 from .rules import clean
-from .state_report import esc, page, table, words
 from .store import atomic, digest, encode, get, load_capture, now
 
-KINDS = ("runs", "catalogs", "checks", "ledgers", "state_checks", "oversight", "county",
-         "claims", "claim_checkpoints")
+KINDS = (
+    "runs", "catalogs", "checks", "ledgers", "state_checks", "oversight", "county",
+    "claims", "claim_checkpoints",
+)
 TEXT_MODES = {"county": ("reports", "documents"), "oversight": ("audits", "audit_documents")}
 INDEX_MODES = {"county": "index", "oversight": "audit_index"}
 DATA_ERRORS = (ValueError, OSError, KeyError, TypeError, IndexError, UnicodeError, sqlite3.Error)
-
-
-def link(path, label):
-    return f'<a href="{esc(path)}">{esc(label)}</a>'
-
-
-def stamp(value):
-    """Format timezone-aware capture timestamps without altering their retained values."""
-    if not isinstance(value, str):
-        return esc(value)
-    try:
-        dt = datetime.fromisoformat(value)
-    except ValueError:
-        return esc(value)
-    if dt.tzinfo is None:
-        return esc(value)
-    label = dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-    return f'<time datetime="{esc(value)}">{esc(label)}</time>'
 
 
 def source_reference(kind, cid, n, item, parent=None):
@@ -42,154 +25,243 @@ def source_reference(kind, cid, n, item, parent=None):
     if parent:
         family, title = parent["url"], parent["title"]
     metadata = parent or item
-    return dict(kind=kind, capture=cid, item=n, family=family, title=title,
-                publisher=metadata.get("publisher", "New York State Comptroller"),
-                publisher_id=metadata.get("publisher_id", "osc"), classes=metadata.get("classes"),
-                url=item["url"], published=metadata.get("published", metadata.get("issued")))
+    return dict(
+        kind=kind, capture=cid, item=n, family=family, title=title,
+        publisher=metadata.get("publisher", "New York State Comptroller"),
+        publisher_id=metadata.get("publisher_id", "osc"), classes=metadata.get("classes"),
+        url=item["url"], published=metadata.get("published", metadata.get("issued")),
+    )
+
+
+def _collection_status(attachments, pending, empty_segments):
+    if not attachments:
+        return "attachment_links_missing"
+    if pending:
+        return "pdf_text_pending"
+    if empty_segments:
+        return "inspect_extraction"
+    return "text_available"
+
+
+class _WorkspaceCatalog:
+    def __init__(self, root):
+        self.root = root
+        self.captures = []
+        self.issues = []
+        self.texts = {}
+        self.libraries = []
+        self.catalogs = []
+        self.extractions = {}
+        self.claims = []
+
+    def add_capture(self, kind, folder):
+        capture = folder.name
+        row = dict(kind=kind, id=capture, created=None, mode=None, version=None,
+                   status="needs_repair", views=[])
+        self.captures.append(row)
+        try:
+            manifest = self._read_manifest(kind, folder, row)
+            mode = row["mode"]
+            if kind in TEXT_MODES and mode in (*TEXT_MODES[kind], INDEX_MODES[kind]):
+                self._read_audits(kind, capture, manifest, row)
+            elif kind == "claims":
+                self._read_claim(capture)
+                row["status"] = "evidence_verified"
+            elif kind == "claim_checkpoints":
+                evidence.verify_checkpoint(self.root, capture)
+                row["status"] = "checkpoint_verified"
+        except DATA_ERRORS as error:
+            row["status"] = "needs_repair"
+            self._record_issue(kind, capture, error)
+
+    def _record_issue(self, kind, capture, error):
+        self.issues.append(dict(
+            kind=kind, capture=capture, error=type(error).__name__, message=str(error),
+            search_blocking=kind in TEXT_MODES,
+        ))
+
+    def _read_manifest(self, kind, folder, row):
+        if folder.is_symlink() or (folder / "manifest.json").is_symlink():
+            raise ValueError("A capture directory or manifest is a symbolic link")
+        _, manifest = load_capture(self.root, kind, folder.name)
+        options = manifest["options"]
+        if (not isinstance(options, dict) or not isinstance(manifest["sources"], dict)
+                or not all(isinstance(manifest[key], str) for key in ("created", "version"))):
+            raise ValueError("Unrecognized capture metadata")
+        mode = options.get("mode", kind)
+        if not isinstance(mode, str) or not mode:
+            raise ValueError("Unrecognized capture mode")
+        views = [
+            f"{kind}/{folder.name}/{name}"
+            for name in ("review.html", "index.html")
+            if (folder / name).is_file() and not (folder / name).is_symlink()
+        ]
+        row.update(created=manifest["created"], mode=mode, version=manifest["version"],
+                   status="manifest_verified", receipt=f"{kind}/{folder.name}/manifest.json", views=views)
+        return manifest
+
+    def _read_claim(self, capture):
+        data = evidence.verify(self.root, capture)
+        self.claims.append(dict(
+            id=capture, statement=data["statement"], entity=data["entity"],
+            items=len(data["items"]), review_gaps=data["review_gaps"],
+            questions=len(data["questions"]), stances=data["stances"], source_families=data["source_families"],
+        ))
+
+    def _read_audits(self, kind, capture, manifest, row):
+        verify = county.verify if kind == "county" else oversight.verify
+        data = verify(self.root, capture)
+        row["status"] = "source_text_verified"
+        if row["mode"] == INDEX_MODES[kind]:
+            self.catalogs.extend(
+                source_reference(kind, capture, number, item)
+                for number, item in enumerate(data["items"])
+            )
+            return
+        parents = {}
+        if row["mode"] == TEXT_MODES[kind][0]:
+            self.libraries.append((kind, capture, data["items"], manifest["created"]))
+        else:
+            parents = self._document_parents(kind, manifest["options"]["library"])
+            self._read_extractions(kind, capture, manifest)
+        self._read_text(kind, capture, data, parents)
+
+    def _document_parents(self, kind, library):
+        if kind == "county":
+            _, data = county.replay(self.root, library)
+        else:
+            _, data = oversight.replay(self.root, library, allow_build=False)
+        parents = {}
+        for item in data["items"]:
+            for url in item["pdfs"]:
+                if url in parents:
+                    raise ValueError("A PDF has ambiguous report parents. Inspect its source lineage.")
+                parents[url] = item
+        return parents
+
+    def _read_extractions(self, kind, capture, manifest):
+        library = manifest["options"]["library"]
+        for receipt in manifest["sources"].values():
+            raw = get(self.root, receipt["extracted"]).decode("utf-8")
+            segments = raw.split("\f")
+            if len(segments) > 1 and not clean(segments[-1]):
+                segments.pop()  # A terminal form feed does not add a PDF page.
+            variant = dict(
+                object=receipt["sha256"], extraction=receipt["extracted"], captures=[capture],
+                text_pages=sum(bool(clean(segment)) for segment in segments),
+                empty_segments=sum(not clean(segment) for segment in segments),
+            )
+            versions = self.extractions.setdefault((kind, library, receipt["url"]), {})
+            key = (variant["object"], variant["extraction"])
+            if key in versions:
+                versions[key]["captures"].append(capture)
+            else:
+                versions[key] = variant
+
+    def _read_text(self, kind, capture, data, parents):
+        for number, item in enumerate(data["items"]):
+            if not clean(item.get("body")):
+                continue
+            parent = parents[item["url"]] if data["mode"] == "audit_documents" else None
+            reference = source_reference(kind, capture, number, item, parent)
+            key = (item.get("source_sha", item.get("source")), item.get("extracted"), item.get("page"))
+            document = self.texts.setdefault(key, dict(
+                id=digest(encode(key))[:16], object=key[0], extraction=key[1], page=key[2],
+                body=item["body"], references=[],
+            ))
+            if clean(document["body"]) != clean(item["body"]):
+                raise ValueError("One source locator has inconsistent extracted text")
+            document["references"].append(reference)
+
+    def _retained_documents(self, failed):
+        documents = []
+        for document in self.texts.values():
+            document["references"] = [
+                reference for reference in document["references"]
+                if (reference["kind"], reference["capture"]) not in failed
+            ]
+            if document["references"]:
+                documents.append(document)
+        return documents
+
+    def _attachments(self, kind, capture, item, failed):
+        attachments = []
+        for url in item["pdfs"]:
+            versions = []
+            for variant in self.extractions.get((kind, capture, url), {}).values():
+                valid = [source for source in variant["captures"] if (kind, source) not in failed]
+                if valid:
+                    versions.append(dict(variant, captures=valid))
+            attachments.append(dict(url=url, versions=versions,
+                                    retained_in_library=item.get("format") == "pdf"))
+        return attachments
+
+    def _collection_queue(self, failed):
+        queue, retained_urls = [], set()
+        for kind, capture, items, captured in self.libraries:
+            if (kind, capture) in failed:
+                continue
+            for number, item in enumerate(items):
+                retained_urls.add(item["url"])
+                attachments = self._attachments(kind, capture, item, failed)
+                pending = sum(not attachment["versions"] for attachment in attachments)
+                empty = sum(version["empty_segments"] for attachment in attachments
+                            for version in attachment["versions"])
+                queue.append(dict(
+                    kind=kind, library=capture, item=number, title=item["title"], url=item["url"],
+                    publisher=item.get("publisher", "New York State Comptroller"),
+                    published=item.get("published", item.get("issued")), captured=captured,
+                    classes=item.get("classes"), status=_collection_status(attachments, pending, empty),
+                    pending=pending, empty_segments=empty, attachments=attachments,
+                ))
+        return queue, retained_urls
+
+    def _discovery(self, failed, retained_urls):
+        discovery = {}
+        for reference in self.catalogs:
+            if (reference["kind"], reference["capture"]) not in failed:
+                discovery.setdefault(reference["url"], []).append(reference)
+        return [
+            dict(url=url, references=references, retained_snapshot=url in retained_urls)
+            for url, references in sorted(discovery.items())
+        ]
+
+    def _acquisition_attempts(self):
+        attempts = Counter()
+        for path in sorted((self.root / "acquisitions").glob("*.json")):
+            try:
+                county.verify_attempt(self.root, path.stem)
+                event = json.loads(path.read_bytes())
+                if (event["outcome"] not in ("accepted", "held", "http_error", "transport_error")
+                        or type(event["attempt"]) is not int or not 1 <= event["attempt"] <= 3):
+                    raise ValueError("Unrecognized acquisition attempt fields")
+                attempts[event["outcome"]] += 1
+            except DATA_ERRORS as error:
+                self._record_issue("acquisitions", path.stem, error)
+        return dict(attempts)
+
+    def snapshot(self):
+        # Failed captures contribute neither search text nor acquisition coverage.
+        failed = {(issue["kind"], issue["capture"]) for issue in self.issues}
+        documents = self._retained_documents(failed)
+        queue, retained_urls = self._collection_queue(failed)
+        discovery = self._discovery(failed, retained_urls)
+        attempts = self._acquisition_attempts()
+        return dict(
+            version=VERSION, generated=now(), captures=self.captures, documents=documents,
+            claims=self.claims, queue=queue, issues=self.issues, attempts=attempts,
+            discovery=discovery, pdftotext_available=shutil.which("pdftotext") is not None,
+        )
 
 
 def collect(root):
-    """Read retained data without creating indexes, contacting sources or changing captures."""
-    captures, issues, texts, libraries, catalogs, extractions, claims = [], [], {}, [], [], {}, []
+    """Read retained data without network requests or changes to source captures."""
+    catalog = _WorkspaceCatalog(root)
     for kind in KINDS:
-        for folder in sorted((root/kind).glob("*")):
-            if not folder.is_dir() and not folder.is_symlink():
-                continue
-            cid = folder.name
-            row = dict(kind=kind, id=cid, created=None, mode=None, version=None,
-                       status="needs_repair", views=[])
-            captures.append(row)
-            try:
-                if folder.is_symlink() or (folder/"manifest.json").is_symlink():
-                    raise ValueError("A capture directory or manifest is a symbolic link")
-                _, manifest = load_capture(root, kind, cid)
-                opt = manifest["options"]
-                if (not isinstance(opt, dict) or not isinstance(manifest["sources"], dict)
-                        or not all(isinstance(manifest[k], str) for k in ("created", "version"))):
-                    raise ValueError("Unrecognized capture metadata")
-                mode = opt.get("mode", kind)
-                if not isinstance(mode, str) or not mode:
-                    raise ValueError("Unrecognized capture mode")
-                row.update(created=manifest["created"], mode=mode, version=manifest["version"],
-                           status="manifest_verified", receipt=f"{kind}/{cid}/manifest.json",
-                           views=[f"{kind}/{cid}/{name}" for name in ("review.html", "index.html")
-                                  if (folder/name).is_file() and not (folder/name).is_symlink()])
-                data = None
-                if kind in TEXT_MODES and mode in (*TEXT_MODES[kind], INDEX_MODES[kind]):
-                    data = county.verify(root, cid) if kind == "county" else oversight.verify(root, cid)
-                    row["status"] = "source_text_verified"
-                elif kind == "claims":
-                    data = evidence.verify(root, cid)
-                    claims.append(dict(id=cid, statement=data["statement"], entity=data["entity"],
-                                       items=len(data["items"]), review_gaps=data["review_gaps"],
-                                       questions=len(data["questions"]), stances=data["stances"],
-                                       source_families=data["source_families"]))
-                    row["status"] = "evidence_verified"
-                elif kind == "claim_checkpoints":
-                    evidence.verify_checkpoint(root, cid)
-                    row["status"] = "checkpoint_verified"
-                if data is None or kind not in TEXT_MODES:
-                    continue
-                if mode == INDEX_MODES[kind]:
-                    catalogs.extend(source_reference(kind, cid, n, item)
-                                    for n, item in enumerate(data["items"]))
-                    continue
-                if mode == TEXT_MODES[kind][0]:
-                    libraries.append((kind, cid, data["items"], manifest["created"]))
-                else:
-                    library = opt["library"]
-                    parent = (county.replay(root, library)[1] if kind == "county"
-                              else oversight.replay(root, library, allow_build=False)[1])
-                    parents = {}
-                    for item in parent["items"]:
-                        for url in item["pdfs"]:
-                            if url in parents:
-                                raise ValueError("A PDF has ambiguous report parents. Inspect its source lineage.")
-                            parents[url] = item
-                    for receipt in manifest["sources"].values():
-                        raw = get(root, receipt["extracted"]).decode("utf-8")
-                        segments = raw.split("\f")
-                        if len(segments) > 1 and not clean(segments[-1]):
-                            segments.pop()  # The extractor's terminal form feed is not another page.
-                        key = (kind, library, receipt["url"])
-                        variant = dict(object=receipt["sha256"], extraction=receipt["extracted"], captures=[cid],
-                                       text_pages=sum(bool(clean(s)) for s in segments),
-                                       empty_segments=sum(not clean(s) for s in segments))
-                        versions = extractions.setdefault(key, {})
-                        version_key = (variant["object"], variant["extraction"])
-                        if version_key in versions:
-                            versions[version_key]["captures"].append(cid)
-                        else:
-                            versions[version_key] = variant
-                for n, item in enumerate(data["items"]):
-                    if not clean(item.get("body")):
-                        continue  # A retained PDF without extracted text is an acquisition gap.
-                    ref = source_reference(kind, cid, n, item,
-                                           parents[item["url"]] if mode == "audit_documents" else None)
-                    key = (item.get("source_sha", item.get("source")), item.get("extracted"), item.get("page"))
-                    doc = texts.setdefault(key, dict(id=digest(encode(key))[:16], object=key[0],
-                                           extraction=key[1], page=key[2], body=item["body"], references=[]))
-                    if clean(doc["body"]) != clean(item["body"]):
-                        raise ValueError("One source locator has inconsistent extracted text")
-                    doc["references"].append(ref)
-            except DATA_ERRORS as error:
-                row["status"] = "needs_repair"
-                issues.append(dict(kind=kind, capture=cid, error=type(error).__name__,
-                                   message=str(error), search_blocking=kind in TEXT_MODES))
-
-    # Discard every contribution from a capture that failed, including a partially parsed capture.
-    failed = {(i["kind"], i["capture"]) for i in issues}
-    documents = []
-    for doc in texts.values():
-        doc["references"] = [r for r in doc["references"] if (r["kind"], r["capture"]) not in failed]
-        if doc["references"]:
-            documents.append(doc)
-    queue, retained_urls = [], set()
-    for kind, cid, items, captured in libraries:
-        if (kind, cid) in failed:
-            continue
-        for n, item in enumerate(items):
-            retained_urls.add(item["url"])
-            attachments = []
-            for url in item["pdfs"]:
-                versions = []
-                for variant in extractions.get((kind, cid, url), {}).values():
-                    valid = [c for c in variant["captures"] if (kind, c) not in failed]
-                    if valid:
-                        versions.append(dict(variant, captures=valid))
-                attachments.append(dict(url=url, versions=versions,
-                                        retained_in_library=item.get("format") == "pdf"))
-            pending = sum(not a["versions"] for a in attachments)
-            empty = sum(v["empty_segments"] for a in attachments for v in a["versions"])
-            status = ("attachment_links_missing" if not attachments else "pdf_text_pending" if pending
-                      else "inspect_extraction" if empty else "text_available")
-            queue.append(dict(kind=kind, library=cid, item=n, title=item["title"], url=item["url"],
-                              publisher=item.get("publisher", "New York State Comptroller"),
-                              published=item.get("published", item.get("issued")), captured=captured,
-                              classes=item.get("classes"),
-                              status=status, pending=pending, empty_segments=empty, attachments=attachments))
-    discovery = {}
-    for ref in catalogs:
-        if (ref["kind"], ref["capture"]) in failed:
-            continue
-        discovery.setdefault(ref["url"], []).append(ref)
-    attempts = Counter()
-    for file in sorted((root/"acquisitions").glob("*.json")):
-        try:
-            county.verify_attempt(root, file.stem)
-            event = json.loads(file.read_bytes())
-            if (event["outcome"] not in ("accepted", "held", "http_error", "transport_error")
-                    or type(event["attempt"]) is not int or not 1 <= event["attempt"] <= 3):
-                raise ValueError("Unrecognized acquisition attempt fields")
-            attempts[event["outcome"]] += 1
-        except DATA_ERRORS as error:
-            issues.append(dict(kind="acquisitions", capture=file.stem, error=type(error).__name__,
-                               message=str(error), search_blocking=False))
-    return dict(version=VERSION, generated=now(), captures=captures, documents=documents,
-                claims=claims, queue=queue, issues=issues, attempts=dict(attempts),
-                discovery=[dict(url=url, references=refs, retained_snapshot=url in retained_urls)
-                           for url, refs in sorted(discovery.items())],
-                pdftotext_available=shutil.which("pdftotext") is not None)
+        for folder in sorted((root / kind).glob("*")):
+            if folder.is_dir() or folder.is_symlink():
+                catalog.add_capture(kind, folder)
+    return catalog.snapshot()
 
 
 def search(data, query, limit=50, offset=0, kind="all", allow_partial=False):
@@ -200,170 +272,62 @@ def search(data, query, limit=50, offset=0, kind="all", allow_partial=False):
         raise ValueError("Use a literal query of 4–120 characters and a limit of 1–200")
     if type(offset) is not int or not 0 <= offset <= 10000000 or kind not in ("all", *TEXT_MODES):
         raise ValueError("Choose a supported collection and a bounded offset")
-    omitted = [i for i in data["issues"] if i["search_blocking"] and kind in ("all", i["kind"])]
+    omitted = [issue for issue in data["issues"] if issue["search_blocking"] and kind in ("all", issue["kind"])]
     if omitted and not allow_partial:
         raise ValueError("Audit captures need repair. Run workbench to inspect them, or explicitly use --allow-partial.")
-    pattern = re.compile(r"(?<!\w)"+re.escape(query)+r"(?!\w)", re.I)
+    pattern = re.compile(r"(?<!\w)" + re.escape(query) + r"(?!\w)", re.I)
     matches, searched = [], 0
-    for doc in data["documents"]:
-        refs = [r for r in doc["references"] if kind in ("all", r["kind"])]
-        if not refs:
+    for document in data["documents"]:
+        references = [reference for reference in document["references"] if kind in ("all", reference["kind"])]
+        if not references:
             continue
         searched += 1
-        text = clean(doc["body"])
-        count, extracts = 0, []
+        text = clean(document["body"])
+        count, excerpts = 0, []
         for match in pattern.finditer(text):
             count += 1
-            if len(extracts) < 3:
-                extracts.append(text[max(0, match.start()-100):match.end()+150])
+            if len(excerpts) < 3:
+                excerpts.append(text[max(0, match.start() - 100):match.end() + 150])
         if count:
-            matches.append(dict(id=doc["id"], object=doc["object"], extraction=doc["extraction"],
-                                page=doc["page"], references=refs, occurrences=count, snippets=extracts))
-    matches.sort(key=lambda i: (i["object"], i["extraction"] or "", i["page"] or 0))
-    return dict(version=VERSION, generated=data["generated"], query=query, kind=kind,
-                searched=searched, total=len(matches), offset=offset, limit=limit,
-                more=offset+limit < len(matches), partial=bool(omitted), omitted=omitted,
-                items=matches[offset:offset+limit])
+            matches.append(dict(
+                id=document["id"], object=document["object"], extraction=document["extraction"],
+                page=document["page"], references=references, occurrences=count, snippets=excerpts,
+            ))
+    matches.sort(key=lambda item: (item["object"], item["extraction"] or "", item["page"] or 0))
+    return dict(
+        version=VERSION, generated=data["generated"], query=query, kind=kind,
+        searched=searched, total=len(matches), offset=offset, limit=limit,
+        more=offset + limit < len(matches), partial=bool(omitted), omitted=omitted,
+        items=matches[offset:offset + limit],
+    )
 
 
 def write_private(root, relative, content):
-    if (root/"workbench").is_symlink():
+    if (root / "workbench").is_symlink():
         raise ValueError("The workbench output directory cannot be a symbolic link")
-    atomic(root/relative, content, replace=True)
+    atomic(root / relative, content, replace=True)
 
 
 def build(root):
     data = collect(root)
-    # Full source bodies belong in immutable objects, not another disposable inventory copy.
-    inventory = {k: v for k, v in data.items() if k != "documents"}
-    inventory["text_units"] = len(data["documents"])
-    inventory["pdf_pages"] = len({(d["object"], d["page"]) for d in data["documents"] if d["page"] is not None})
-    inventory["pdf_page_versions"] = sum(d["page"] is not None for d in data["documents"])
+    inventory = {key: value for key, value in data.items() if key != "documents"}
+    pages = [document for document in data["documents"] if document["page"] is not None]
+    inventory.update(
+        text_units=len(data["documents"]),
+        pdf_pages=len({(document["object"], document["page"]) for document in pages}),
+        pdf_page_versions=len(pages),
+    )
     write_private(root, "workbench/inventory.json", encode(inventory))
-    body = f'<p class="lede">A local view of retained records, collection gaps and evidence reviews.</p>'
-    body += f'<p class="meta">Generated {stamp(data["generated"])} · Software {esc(VERSION)} · No network or model calls</p>'
-    body += '<nav aria-label="Workbench sections">' + ''.join(
-        link('#'+anchor, label) for anchor, label in (("collection", "Collection gaps"), ("evidence", "Evidence reviews"),
-                                                    ("captures", "Capture inventory"), ("health", "Checks and limitations"))) + '</nav>'
-    body += '<div class="metrics">' + ''.join(f'<section><strong>{value:,}</strong><span>{esc(label)}</span></section>'
-        for value, label in ((len(data["captures"]), "saved captures"), (inventory["pdf_pages"], "original PDF pages with text"),
-                             (len(data["claims"]), "claims"), (len(data["issues"]), "items needing repair"))) + '</div>'
-    body += '<section><h2>Search retained audit text</h2><p>Search county and state audit summaries and PDF page text together. '
-    body += 'Identical original and extraction locators appear once, with every capture reference retained. '
-    body += 'Matching text supplies a citation candidate requiring review.</p><pre><code>python3 -m nyfi library-find --query-file private/query.txt</code></pre>'
-    if (root/"workbench/search.html").is_file():
-        body += link("workbench/search.html", "Last saved search")
-    body += '</section><section id="collection"><h2>Collection gaps</h2><p>These are acquisition tasks, without any ranking of culpability. '
-    body += 'A complete extraction still requires inspection for scans, tables, responses and attachments.</p>'
-    body += f'<p>{len(data["discovery"])} distinct catalog links · {sum(not d["retained_snapshot"] for d in data["discovery"])} '
-    body += 'without a verified retained report snapshot. Catalog coverage is partial. An existing snapshot can predate a source revision.</p>'
-    pending_reports = [d for d in data["discovery"] if not d["retained_snapshot"]]
-    if pending_reports:
-        body += f'<details><summary>Catalog entries awaiting report capture · {len(pending_reports)}</summary>'
-        body += '<p>Select report URLs through the documented county-capture or audit-capture workflow. '
-        body += 'Collection is a separate, explicit network action.</p>'
-        for d in pending_reports[:100]:
-            ref = d["references"][0]
-            body += f'<p>{esc(ref["title"])} · {esc(ref["publisher"])}<br>Entity classes · {esc(ref["classes"])}<br>'
-            body += link(f'{ref["kind"]}/{ref["capture"]}/manifest.json', "Saved catalog receipt")
-            body += '<br><code>'+esc(d["url"])+'</code></p>'
-        if len(pending_reports) > 100:
-            body += '<p>First 100 entries shown. The machine-readable inventory contains every catalog reference.</p>'
-        body += '</details>'
-    for q in sorted(data["queue"], key=lambda r: (r["status"] == "text_available", r["title"], r["library"])):
-        body += f'<details><summary>{esc(words(q["status"]))} · {esc(q["title"])}</summary>'
-        body += f'<p>{esc(q["publisher"])} · {q["pending"]} PDFs without saved text · {q["empty_segments"]} extractor page segments without text.</p>'
-        body += f'<p>Published · {esc(q["published"])}<br>Report captured · {stamp(q["captured"])}<br>Entity classes · {esc(q["classes"])}</p>'
-        body += link(f'{q["kind"]}/{q["library"]}/manifest.json', "Report receipt")
-        command = "county-documents" if q["kind"] == "county" else "audit-documents"
-        if q["pending"]:
-            body += f'<p>Optional acquisition command. It may contact the publisher.</p><pre><code>python3 -m nyfi {command} --library {q["library"]}</code></pre>'
-        elif not q["attachments"]:
-            body += '<p>No attachment links were recognized in this retained summary. Inspect the source and source layout before collecting further material.</p>'
-        body += table(["Expected PDF", "Text versions", "Retained in report capture", "Nonblank page counts"],
-                      ((a["url"], len(a["versions"]), a["retained_in_library"],
-                        ", ".join(str(v["text_pages"]) for v in a["versions"]) or "Pending") for a in q["attachments"]))
-        body += '</details>'
-    if not data["queue"]:
-        body += '<p>No retained report libraries are available. Begin with the county or state audit catalog workflow.</p>'
-    body += '</section><section id="evidence"><h2>Evidence reviews</h2><p>Review gaps remain separate by dimension. '
-    body += 'Authorship labels are self-reported. These counts supply no confidence percentage.</p>'
-    for c in data["claims"]:
-        body += f'<details><summary>{esc(c["statement"])}</summary><p>{esc(c["entity"])} · {c["items"]} citations · '
-        body += f'{c["source_families"]} source families · {c["questions"]} acquisition questions.</p>'
-        target = f'claims/{c["id"]}/review.html' if (root/"claims"/c["id"]/"review.html").is_file() else f'claims/{c["id"]}/manifest.json'
-        body += link(target, "Open evidence record")
-        body += table(["Review gap", "Citation count"], ((words(k), v) for k, v in c["review_gaps"].items()))
-        body += table(["Position", "Citation count"], ((words(k), v) for k, v in c["stances"].items())) + '</details>'
-    if not data["claims"]:
-        body += '<p>No private claims have been recorded. Use claim-create when you have a bounded statement to examine.</p>'
-    body += '</section><section id="captures"><h2>Capture inventory</h2><p>Capture dates describe local acquisition, '
-    body += 'and do not establish source publication or transaction dates. Source records remain separate.</p>'
-    for kind in KINDS:
-        rows = [r for r in data["captures"] if r["kind"] == kind]
-        if not rows:
-            continue
-        body += f'<details><summary>{esc(words(kind))} · {len(rows)}</summary>'
-        for r in sorted(rows, key=lambda r: (r["created"] or "", r["id"]), reverse=True):
-            body += f'<p><code>{esc(r["id"])}</code> · {esc(words(r["mode"] or "unknown"))} · {stamp(r["created"])} '
-            body += f'· {esc(words(r["status"]))}<br>'
-            if r.get("receipt"):
-                body += link(r["receipt"], "Receipt")
-            for view in r["views"]:
-                body += ' &nbsp; ' + link(view, "Offline report")
-            body += '</p>'
-        body += '</details>'
-    body += '</section><section id="health"><h2>Checks and limitations</h2>'
-    body += '<p>Manifest verification covers the receipt identity. Source text verification additionally replays selected audit '
-    body += 'captures against retained objects. Evidence and checkpoint verification cover their recorded scope. '
-    body += 'Other comparisons and annual payment indexes are not replayed by this workbench. '
-    body += 'A payment citation verifies and reads its existing payment index without rebuilding it.</p>'
-    body += '<pre><code>python3 -m nyfi verify</code></pre><p>Use full verification before relying on a capture or after restoring a backup. '
-    body += 'An absent entire capture or uncheckpointed history tail requires a separately protected inventory to detect.</p>'
-    body += f'<p>Local PDF extractor available · {esc(data["pdftotext_available"])}. Searching saved text does not require it.</p>'
-    body += table(["Acquisition attempt outcome", "Count"], sorted(data["attempts"].items()))
-    body += table(["Collection", "Capture or receipt", "Failure", "Detail"],
-                  ((i["kind"], i["capture"], i["error"], i["message"]) for i in data["issues"]))
-    body += '<p>Repair affected captures using trusted backups and inspect receipts. Original objects are never repaired or overwritten by this command.</p>'
-    body += link("workbench/inventory.json", "Machine-readable inventory") + '</section>'
-    page(root/"index.html", "Research workbench", body, section="Local workspace")
-    print("Workbench ·", len(data["captures"]), "captures ·", len(data["issues"]), "items needing repair ·", root/"index.html")
+    workbench_report.render_inventory(root, inventory, KINDS)
+    print("Workbench ·", len(data["captures"]), "captures ·", len(data["issues"]),
+          "items needing repair ·", root / "index.html")
     return inventory
 
 
 def find(root, query, limit=50, offset=0, kind="all", allow_partial=False):
     result = search(collect(root), query, limit, offset, kind, allow_partial)
-    body = f'<p class="lede">Literal phrase {esc(result["query"])}.</p><p>{result["searched"]} unique retained text units searched · '
-    body += f'{result["total"]} matching units · {len(result["items"])} displayed from offset {offset}.</p>'
-    body += f'<p class="meta">Generated {stamp(result["generated"])} · Collection {esc(kind)} · Software {esc(VERSION)}</p>'
-    body += '<nav aria-label="Search files">'+link("search.json", "Search scope and results")+'</nav>'
-    body += '<p>Scope includes saved county and state audit summaries and extracted PDF pages. Catalog titles, analyst notes, '
-    body += 'payment lines and unextracted scans are outside this search. Missing matches apply to this retained text only.</p>'
-    if result["partial"]:
-        body += f'<section class="warning"><h2>Partial search</h2><p>{len(result["omitted"])} captures were omitted because they need repair. '
-        body += 'The matching count excludes those captures. Inspect the workbench before interpreting an absence.</p>'
-        body += table(["Collection", "Omitted capture", "Failure"],
-                      ((i["kind"], i["capture"], i["error"]) for i in result["omitted"]))+'</section>'
-    if result["more"]:
-        body += f'<p>More results are available. Repeat the command with <code>--offset {offset+limit}</code>.</p>'
-    for item in result["items"]:
-        first = item["references"][0]
-        body += f'<section><h2>{esc(first["title"])}</h2><p>{esc(first["publisher"])} · '
-        body += f'{"PDF page "+str(item["page"]) if item["page"] else "Report summary"} · Literal occurrences {item["occurrences"]}.</p>'
-        body += ''.join('<blockquote>'+esc(s)+'</blockquote>' for s in item["snippets"])
-        body += f'<p>Original SHA-256 <code>{item["object"]}</code><br>Extracted text SHA-256 <code>{esc(item["extraction"])}</code></p>'
-        body += f'<p><a href="../objects/{item["object"]}" download="retained-source.{"pdf" if item["page"] else "html"}">Download retained original</a></p>'
-        body += '<details><summary>All retained capture references</summary>'
-        for ref in item["references"]:
-            body += '<p>'+link(f'../{ref["kind"]}/{ref["capture"]}/manifest.json', "Capture receipt")
-            body += f' · {esc(ref["title"])} · Item {ref["item"]} · {esc(ref["publisher"])}<br>'
-            body += '<code>'+esc(json.dumps({k: ref[k] for k in ("kind", "capture", "item")}))+'</code></p>'
-        body += '</details></section>'
-    if not result["items"]:
-        body += '<section><h2>No results in this page</h2><p>Check the phrase, offset, collection scope and acquisition gaps. '
-        body += 'A missing text match does not establish clearance.</p></section>'
     write_private(root, "workbench/search.json", encode(result))
-    # page() also writes atomically. Check the parent with write_private before using it.
-    page(root/"workbench/search.html", "Retained audit text search", body, section="Local workspace", workspace=root)
-    print("Library search ·", result["total"], "matching text units ·", "partial" if result["partial"] else "selected scope", "·", root/"workbench/search.html")
+    workbench_report.render_search(root, result)
+    print("Library search ·", result["total"], "matching text units ·",
+          "partial" if result["partial"] else "selected scope", "·", root / "workbench/search.html")
     return result

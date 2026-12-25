@@ -2,7 +2,8 @@
 from collections import Counter
 
 from . import oversight
-from .state_report import cash, esc, page, table, words
+from .html_report import esc, page, table, words
+from .state_report import cash
 from .store import atomic, digest, encode
 
 

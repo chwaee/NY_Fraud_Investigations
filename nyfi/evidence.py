@@ -42,10 +42,10 @@ def create(root, record):
 
 
 def claim(root, cid):
-    path, m = load_capture(root, "claims", cid)
-    if m["options"]["revision"] != REVISION:
+    path, manifest = load_capture(root, "claims", cid)
+    if manifest["options"]["revision"] != REVISION:
         raise ValueError("Unknown evidence method revision")
-    return path, m
+    return path, manifest
 
 
 def resolve(root, ref):
@@ -59,7 +59,7 @@ def resolve(root, ref):
     if kind == "payment":
         if set(ref) != {"kind", "capture", "line"} or locator < 8:
             raise ValueError("Payment citations use an original ZIP line number")
-        _, m, conn = state_ledger.connect(root, ref["capture"], allow_build=False)
+        _, manifest, conn = state_ledger.connect(root, ref["capture"], allow_build=False)
         try:
             row = conn.execute("SELECT * FROM payments WHERE line=?", (locator,)).fetchone()
             if not row:
@@ -67,11 +67,11 @@ def resolve(root, ref):
             row = dict(row)
         finally:
             conn.close()
-        return encode(row).decode(), dict(object=m["sources"]["archive"]["sha256"], publisher_id="osc",
-                publisher="New York State Comptroller", family=m["sources"]["archive"]["url"],
-                locator=dict(zip_line=locator, member=m["options"]["stats"]["member"]),
+        return encode(row).decode(), dict(object=manifest["sources"]["archive"]["sha256"], publisher_id="osc",
+                publisher="New York State Comptroller", family=manifest["sources"]["archive"]["url"],
+                locator=dict(zip_line=locator, member=manifest["options"]["stats"]["member"]),
                 payment_date=row["paid"], contract=row["contract"], vendor_id=row["vendor_id"],
-                source_url=m["sources"]["archive"]["url"], extraction=None)
+                source_url=manifest["sources"]["archive"]["url"], extraction=None)
     if set(ref) != {"kind", "capture", "item"} or kind not in ("county", "oversight"):
         raise ValueError("Use a county or oversight text item")
     _, data = county.replay(root, ref["capture"]) if kind == "county" else oversight.replay(root, ref["capture"], allow_build=False)
@@ -82,25 +82,25 @@ def resolve(root, ref):
     if kind == "county":
         if data["mode"] not in ("reports", "documents") or not item.get("body"):
             raise ValueError("Choose a county report body or extracted page")
-        obj, publisher = item["source_sha"], item["publisher_id"]
+        object_hash, publisher = item["source_sha"], item["publisher_id"]
         family = item.get("family", item["url"])
         url = item["url"]
     else:
         if data["mode"] not in ("audits", "audit_documents"):
             raise ValueError("Choose an audit summary or extracted audit page")
-        obj, publisher, url = item["source"], "osc", item["url"]
+        object_hash, publisher, url = item["source"], "osc", item["url"]
         family = url
         if data["mode"] == "audit_documents":
-            _, m = oversight.validate(root, ref["capture"])
-            _, library = oversight.replay(root, m["options"]["library"])
+            _, manifest = oversight.validate(root, ref["capture"])
+            _, library = oversight.replay(root, manifest["options"]["library"])
             parents = [i for i in library["items"] if url in i["pdfs"]]
             if len(parents) != 1:
                 raise ValueError("Audit parent is ambiguous")
             parent = parents[0]
             family = parent["url"]
             item = dict(item, title=parent["title"], issued=parent["issued"])
-    get(root, obj)
-    citation = dict(object=obj, extraction=item.get("extracted"), publisher_id=publisher,
+    get(root, object_hash)
+    citation = dict(object=object_hash, extraction=item.get("extracted"), publisher_id=publisher,
                     publisher=item.get("publisher", "New York State Comptroller"), family=family,
                     source_url=url, locator=dict(item=locator, pdf_page=item.get("page")),
                     published=item.get("published", item.get("issued")), title=item["title"])
@@ -123,30 +123,30 @@ def history(root, cid):
     path, _ = claim(root, cid)
     events, previous = [], None
     linked = {}
-    for n, file in enumerate(sorted((path/"events").glob("*.json")), 1):
+    for number, file in enumerate(sorted((path / "events").glob("*.json")), 1):
         raw = file.read_bytes()
-        e = json.loads(raw)
+        event = json.loads(raw)
         sha = digest(raw)
-        if (file.name != f"{n:06}-{sha}.json" or e["previous"] != previous
-                or e["claim"] != cid or e["authorship"] not in AUTHORS or e["stance"] not in STANCES):
+        if (file.name != f"{number:06}-{sha}.json" or event["previous"] != previous
+                or event["claim"] != cid or event["authorship"] not in AUTHORS or event["stance"] not in STANCES):
             raise ValueError("Claim history integrity failure")
-        assessments(e["assessments"])
-        if e["type"] == "link":
-            body, citation = resolve(root, e["reference"])
+        assessments(event["assessments"])
+        if event["type"] == "link":
+            body, citation = resolve(root, event["reference"])
             normalized = clean(body)
-            quote = e["quote"]
+            quote = event["quote"]
             position = normalized.find(quote)
-            if position < 0 or e["citation"] != citation or e["quote_start"] != position:
+            if position < 0 or event["citation"] != citation or event["quote_start"] != position:
                 raise ValueError("Evidence citation changed or quoted passage unavailable")
-            if e["occurrences"] != normalized.count(quote):
+            if event["occurrences"] != normalized.count(quote):
                 raise ValueError("Evidence occurrence count changed")
-            linked[sha[:16]] = e
-        elif e["type"] == "review":
-            if e["evidence"] not in linked:
+            linked[sha[:16]] = event
+        elif event["type"] == "review":
+            if event["evidence"] not in linked:
                 raise ValueError("Review references unknown evidence")
         else:
             raise ValueError("Unknown evidence event")
-        events.append(dict(e, id=sha[:16]))
+        events.append(dict(event, id=sha[:16]))
         previous = sha
     return events
 
@@ -168,8 +168,12 @@ def append(root, cid, record, target=None):
         existing = next((i for i in active if i["id"] == target), None)
         if existing is None:
             raise ValueError("Unknown evidence ID")
+    previous = None
+    if events:
+        last_event = {field: value for field, value in events[-1].items() if field != "id"}
+        previous = digest(encode(last_event))
     event = dict(claim=cid, type="review" if target else "link", recorded=now(), version=VERSION,
-                 previous=digest(encode({k: v for k, v in events[-1].items() if k != "id"})) if events else None,
+                 previous=previous,
                  note=text(record["note"], 5000),
                  stance=record.get("stance", existing["stance"] if existing else None),
                  authorship=record.get("authorship", "agent_draft"),
@@ -190,7 +194,7 @@ def append(root, cid, record, target=None):
             raise ValueError("This citation and quote are already linked. Append a review instead.")
     raw = encode(event)
     sha = digest(raw)
-    atomic(path/"events"/f"{len(events)+1:06}-{sha}.json", raw)
+    atomic(path / "events" / f"{len(events)+1:06}-{sha}.json", raw)
     return sha[:16]
 
 
@@ -210,41 +214,43 @@ def active_items(events):
 def source_groups(items):
     """Join shared report families and identical original bytes, including mirrors."""
     parents = {}
-    def root(key):
+
+    def representative(key):
         parents.setdefault(key, key)
         while parents[key] != key:
             parents[key] = parents[parents[key]]
             key = parents[key]
         return key
+
     for item in items:
-        c = item["citation"]
-        family, obj = ("family", c["family"]), ("object", c["object"])
-        parents[root(family)] = root(obj)
-    return len({root(k) for k in list(parents)})
+        citation = item["citation"]
+        family, object_key = ("family", citation["family"]), ("object", citation["object"])
+        parents[representative(family)] = representative(object_key)
+    return len({representative(k) for k in list(parents)})
 
 
 def replay(root, cid):
-    path, m = claim(root, cid)
+    path, manifest = claim(root, cid)
     events = history(root, cid)
     items = active_items(events)
-    stances = dict(Counter(i["stance"] for i in items))
+    stances = dict(Counter(item["stance"] for item in items))
     gaps = Counter()
     for item in items:
         if item["authorship"] != "human":
             gaps["human_review"] += 1
-        for d, assessment in item["assessments"].items():
+        for dimension, assessment in item["assessments"].items():
             if assessment["status"] in ("unreviewed", "candidate", "conflict", "partial", "outside"):
-                gaps[d] += 1
-    data = dict(claim=cid, created=m["created"], **m["options"], items=items, events=events,
-                stances=stances, distinct_originals=len({i["citation"]["object"] for i in items}),
+                gaps[dimension] += 1
+    data = dict(claim=cid, created=manifest["created"], **manifest["options"], items=items, events=events,
+                stances=stances, distinct_originals=len({item["citation"]["object"] for item in items}),
                 source_families=source_groups(items),
-                publishers=len({i["citation"]["publisher_id"] for i in items}), review_gaps=dict(gaps))
+                publishers=len({item["citation"]["publisher_id"] for item in items}), review_gaps=dict(gaps))
     return path, data
 
 
 def verify(root, cid):
     path, data = replay(root, cid)
-    target = path/"results.json"
+    target = path / "results.json"
     if target.exists() and target.read_bytes() != encode(data):
         raise ValueError("Claim results disagree with replay")
     return data
@@ -253,22 +259,22 @@ def verify(root, cid):
 def checkpoint(root, cid):
     path, _ = claim(root, cid)
     history(root, cid)
-    sources = {"claim": dict(sha256=put(root, (path/"manifest.json").read_bytes()))}
-    for file in sorted((path/"events").glob("*.json")):
+    sources = {"claim": dict(sha256=put(root, (path / "manifest.json").read_bytes()))}
+    for file in sorted((path / "events").glob("*.json")):
         sources[file.name] = dict(sha256=put(root, file.read_bytes()))
     return save_capture(root, "claim_checkpoints", sources, claim=cid, revision=REVISION)
 
 
 def verify_checkpoint(root, capture):
-    _, m = load_capture(root, "claim_checkpoints", capture)
-    if m["options"]["revision"] != REVISION:
+    _, manifest = load_capture(root, "claim_checkpoints", capture)
+    if manifest["options"]["revision"] != REVISION:
         raise ValueError("Unknown claim checkpoint revision")
-    path, _ = claim(root, m["options"]["claim"])
-    for name, meta in m["sources"].items():
+    path, _ = claim(root, manifest["options"]["claim"])
+    for name, meta in manifest["sources"].items():
         if name != "claim" and not re.fullmatch(r"[0-9]{6}-[a-f0-9]{64}\.json", name):
             raise ValueError("Unexpected checkpoint file")
         retained = get(root, meta["sha256"])
-        target = path/"manifest.json" if name == "claim" else path/"events"/name
+        target = path / "manifest.json" if name == "claim" else path / "events" / name
         if target.read_bytes() != retained:
             raise ValueError("Claim checkpoint file changed")
-    return m["options"]["claim"]
+    return manifest["options"]["claim"]

@@ -9,11 +9,32 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from . import (VERSION, cases, checks, county, demo, discovery, evidence, oversight, oversight_report,
-               report, research_report, sources, state_checks, state_ledger, state_report, workbench)
+from . import (
+    VERSION, cases, checks, county, demo, discovery, evidence, oversight, oversight_report,
+    report, research_report, sources, state_checks, state_ledger, state_report, workbench,
+)
 from .store import atomic, check_id, encode, get, load_capture
 
 ROOT = Path(__file__).resolve().parent.parent / "private"
+NETWORK_COMMANDS = frozenset({
+    "audit-capture",
+    "audit-documents",
+    "audit-index",
+    "county-capture",
+    "county-documents",
+    "county-index",
+    "discover",
+    "history",
+    "oversight-registry",
+    "oversight-wcb",
+    "payments",
+    "register",
+    "run",
+    "state-ledger",
+    "state-match",
+    "state-ogs",
+    "tag",
+})
 
 
 def bounded(low, high):
@@ -22,19 +43,19 @@ def bounded(low, high):
         if not low <= value <= high:
             raise argparse.ArgumentTypeError(f"Choose {low} to {high}")
         return value
+
     return parse
 
 
-def parser():
-    cli = argparse.ArgumentParser(prog="python3 -m nyfi", description="Review public procurement data locally.")
-    cli.add_argument("--version", action="version", version=VERSION)
-    cli.add_argument("--demo", action="store_true", help="use the separate synthetic workspace")
-    subs = cli.add_subparsers(required=True, dest="command")
+def _add_procurement_commands(subs):
     subs.add_parser("demo", help="build the offline synthetic example")
     new = subs.add_parser("run", help="capture public records and build the local board")
     new.add_argument("--source", choices=["all", *sources.SOURCES], default="all")
     new.add_argument("--limit", type=bounded(1, 50000), default=5000, help="per source")
     new.add_argument("--year", type=bounded(1900, 2099), help="fiscal year end or notice year")
+
+
+def _add_discovery_commands(subs):
     search = subs.add_parser("discover", help="search both public catalogs for datasets")
     search.add_argument("query", nargs="?", default="procurement")
     search.add_argument("--limit", type=bounded(1, 50), default=10, help="per portal")
@@ -43,6 +64,9 @@ def parser():
     tags.add_argument("--model", help="model identifier served locally, or use private/model.json")
     tags.add_argument("--port", type=bounded(1, 65535), help="127.0.0.1 only, default 8080")
     tags.add_argument("--top", type=bounded(1, 25), default=5)
+
+
+def _add_workspace_commands(subs):
     subs.add_parser("verify", help="verify local captures, review logs, attachments and packets")
     subs.add_parser("runs", help="list capture IDs and row counts")
     subs.add_parser("workbench", help="build offline navigation, acquisition gaps and evidence review status")
@@ -52,6 +76,9 @@ def parser():
     library.add_argument("--limit", type=bounded(1, 200), default=50)
     library.add_argument("--offset", type=bounded(0, 10000000), default=0)
     library.add_argument("--allow-partial", action="store_true", help="explicitly omit damaged audit captures and label the search partial")
+
+
+def _add_reconciliation_commands(subs):
     registry = subs.add_parser("register", help="compare saved NYC notices with Checkbook registrations")
     registry.add_argument("--run")
     registry.add_argument("--agency", required=True, help="three-digit NYC agency code")
@@ -70,6 +97,9 @@ def parser():
     ref.add_argument("--note-file", required=True, type=Path)
     offline = subs.add_parser("reconcile", help="replay a saved comparison offline")
     offline.add_argument("capture")
+
+
+def _add_state_commands(subs):
     ingest = subs.add_parser("state-ledger", help="index an OSC state agency fiscal-year payment ZIP")
     ingest.add_argument("--year", type=bounded(2012, 2099), required=True, help="starting April year")
     ingest.add_argument("--archive", type=Path, help="existing OSC export for offline import")
@@ -96,6 +126,9 @@ def parser():
     trace = subs.add_parser("state-trace", help="check OGS amount gaps against a complete local year")
     trace.add_argument("--ogs", required=True, help="OGS comparison capture ID")
     trace.add_argument("--ledger", required=True, help="ledger to scan, including blank contract IDs")
+
+
+def _add_oversight_commands(subs):
     subs.add_parser("oversight-registry", help="capture the public OGS and full DOL lists")
     subs.add_parser("audit-index", help="capture links from two public OSC audit indexes")
     ac = subs.add_parser("audit-capture", help="retain selected OSC audit summary pages")
@@ -121,6 +154,9 @@ def parser():
     find = subs.add_parser("audit-find", help="search literal text in a saved audit capture")
     find.add_argument("capture")
     find.add_argument("--query-file", type=Path, required=True)
+
+
+def _add_county_commands(subs):
     idx = subs.add_parser("county-index", help="capture county-related OSC or Erie audit catalogs")
     idx.add_argument("--source", choices=list(county.SOURCES), default="osc")
     idx.add_argument("--pages", type=bounded(1, 8), default=1)
@@ -137,6 +173,9 @@ def parser():
         action.add_argument("capture")
         if name == "county-find":
             action.add_argument("--query-file", type=Path, required=True)
+
+
+def _add_claim_commands(subs):
     create = subs.add_parser("claim-create", help="create a private statement and acquisition questions")
     create.add_argument("--record-file", type=Path, required=True)
     for name in ("claim-add", "claim-review", "claim-report", "claim-checkpoint"):
@@ -146,6 +185,9 @@ def parser():
             action.add_argument("evidence")
         if name in ("claim-add", "claim-review"):
             action.add_argument("--record-file", type=Path, required=True)
+
+
+def _add_review_commands(subs):
     for name, description in [
         ("report", "rebuild the offline board and SQLite index"),
         ("review", "append a human review to a lead"),
@@ -163,6 +205,22 @@ def parser():
         if name == "packet":
             command.add_argument("--include-documents", action="store_true",
                                  help="include copies of the original attachments")
+
+
+def parser():
+    cli = argparse.ArgumentParser(prog="python3 -m nyfi", description="Review public procurement data locally.")
+    cli.add_argument("--version", action="version", version=VERSION)
+    cli.add_argument("--demo", action="store_true", help="use the separate synthetic workspace")
+    subs = cli.add_subparsers(required=True, dest="command")
+    _add_procurement_commands(subs)
+    _add_discovery_commands(subs)
+    _add_workspace_commands(subs)
+    _add_reconciliation_commands(subs)
+    _add_state_commands(subs)
+    _add_oversight_commands(subs)
+    _add_county_commands(subs)
+    _add_claim_commands(subs)
+    _add_review_commands(subs)
     return cli
 
 
@@ -217,79 +275,76 @@ def verify(root):
     print(f"Verified {count} capture(s) and all present review histories and packets.")
 
 
-def main(argv=None):
-    os.umask(0o077)
-    args = parser().parse_args(argv)
+def _read_urls(path):
+    return [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def _run_library_search(root, args):
+    if args.query_file.stat().st_size > 4096:
+        raise ValueError("Use a UTF-8 query file of at most 4096 bytes")
+    return workbench.find(root, args.query_file.read_text(encoding="utf-8"), args.limit,
+                          args.offset, args.kind, args.allow_partial)
+
+
+def _run_claim_commands(root, args):
     cmd = args.command
-    if args.demo and cmd in {"run", "discover", "tag", "register", "payments", "history",
-                             "state-match", "state-ogs", "state-ledger", "oversight-registry",
-                             "audit-index", "audit-capture", "audit-documents", "oversight-wcb",
-                             "county-index", "county-capture", "county-documents"}:
-        raise ValueError("Network commands cannot run in the demo workspace")
-    root = ROOT / "demo" if args.demo or cmd == "demo" else ROOT
-    if root.is_symlink() or ROOT.is_symlink():
-        raise ValueError("Use a private directory, not a symbolic link")
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if cmd == "verify":
-        return verify(root)
-    if cmd == "workbench":
-        return workbench.build(root)
-    if cmd == "library-find":
-        if args.query_file.stat().st_size > 4096:
-            raise ValueError("Use a UTF-8 query file of at most 4096 bytes")
-        return workbench.find(root, args.query_file.read_text(encoding="utf-8"), args.limit,
-                              args.offset, args.kind, args.allow_partial)
-    if cmd.startswith("claim-"):
-        if cmd == "claim-create":
-            cid = evidence.create(root, json.loads(args.record_file.read_bytes()))
-        else:
-            cid = args.claim
-            if cmd in ("claim-add", "claim-review"):
-                eid = evidence.append(root, cid, json.loads(args.record_file.read_bytes()),
-                                      args.evidence if cmd == "claim-review" else None)
-                print("Evidence event", eid)
-            elif cmd == "claim-checkpoint":
-                print("Claim checkpoint", evidence.checkpoint(root, cid))
-        return research_report.claim_view(root, cid)
-    if cmd.startswith("county-"):
-        if cmd == "county-find":
-            return research_report.county_search(root, args.capture, args.query_file.read_text(encoding="utf-8").strip())
-        if cmd == "county-index":
-            cid = county.index(root, args.source, args.pages)
-        elif cmd == "county-capture":
-            cid = county.capture(root, args.index, [s.strip() for s in args.urls_file.read_text(encoding="utf-8").splitlines()
-                                                   if s.strip()])
-        elif cmd == "county-documents":
-            cid = county.documents(root, args.library)
-        elif cmd == "county-crossref":
-            cid = county.crossref(root, args.documents, args.histories)
-        else:
-            cid = args.capture
-        return research_report.county_view(root, cid)
+    if cmd == "claim-create":
+        cid = evidence.create(root, json.loads(args.record_file.read_bytes()))
+    else:
+        cid = args.claim
+        if cmd in ("claim-add", "claim-review"):
+            eid = evidence.append(root, cid, json.loads(args.record_file.read_bytes()),
+                                  args.evidence if cmd == "claim-review" else None)
+            print("Evidence event", eid)
+        elif cmd == "claim-checkpoint":
+            print("Claim checkpoint", evidence.checkpoint(root, cid))
+    return research_report.claim_view(root, cid)
+
+
+def _run_county_commands(root, args):
+    cmd = args.command
+    if cmd == "county-find":
+        return research_report.county_search(root, args.capture, args.query_file.read_text(encoding="utf-8").strip())
+    if cmd == "county-index":
+        cid = county.index(root, args.source, args.pages)
+    elif cmd == "county-capture":
+        cid = county.capture(root, args.index, _read_urls(args.urls_file))
+    elif cmd == "county-documents":
+        cid = county.documents(root, args.library)
+    elif cmd == "county-crossref":
+        cid = county.crossref(root, args.documents, args.histories)
+    else:
+        cid = args.capture
+    return research_report.county_view(root, cid)
+
+
+def _run_oversight_commands(root, args):
+    cmd = args.command
     if cmd == "audit-find":
         return oversight_report.search(root, args.capture, args.query_file.read_text(encoding="utf-8").strip())
-    if cmd in {"oversight-registry", "audit-index", "audit-capture", "audit-documents",
-               "oversight-match", "oversight-wcb", "oversight-context", "oversight-awards", "oversight-replay"}:
-        if cmd == "oversight-registry":
-            cid = oversight.source.registry(root)
-        elif cmd == "audit-index":
-            cid = oversight.audit_index(root)
-        elif cmd == "audit-capture":
-            cid = oversight.audit_capture(root, [s.strip() for s in args.urls_file.read_text(encoding="utf-8").splitlines()
-                                                 if s.strip()])
-        elif cmd == "audit-documents":
-            cid = oversight.audit_documents(root, args.library)
-        elif cmd == "oversight-match":
-            cid = oversight.registry_match(root, args.registry, args.ledger)
-        elif cmd == "oversight-wcb":
-            cid = oversight.wcb_capture(root, args.ogs)
-        elif cmd == "oversight-context":
-            cid = oversight.context_capture(root, args.library, args.registry, args.ogs, args.histories, args.documents)
-        elif cmd == "oversight-awards":
-            cid = oversight.award_capture(root, args.match, args.histories)
-        else:
-            cid = args.capture
-        return oversight_report.render(root, cid)
+    if cmd == "oversight-registry":
+        cid = oversight.source.registry(root)
+    elif cmd == "audit-index":
+        cid = oversight.audit_index(root)
+    elif cmd == "audit-capture":
+        cid = oversight.audit_capture(root, _read_urls(args.urls_file))
+    elif cmd == "audit-documents":
+        cid = oversight.audit_documents(root, args.library)
+    elif cmd == "oversight-match":
+        cid = oversight.registry_match(root, args.registry, args.ledger)
+    elif cmd == "oversight-wcb":
+        cid = oversight.wcb_capture(root, args.ogs)
+    elif cmd == "oversight-context":
+        cid = oversight.context_capture(root, args.library, args.registry, args.ogs, args.histories, args.documents)
+    elif cmd == "oversight-awards":
+        cid = oversight.award_capture(root, args.match, args.histories)
+    else:
+        cid = args.capture
+    return oversight_report.render(root, cid)
+
+
+def _run_state_commands(root, args):
+    cmd = args.command
     if cmd == "state-ledger":
         lid = state_ledger.acquire(root, args.year, args.archive, args.receipt)
         return state_report.overview(root, lid)
@@ -315,6 +370,10 @@ def main(argv=None):
         atomic(target, encode(data), replace=True)
         print("Scanned", data["rows"], "rows ·", len(data["items"]), "amount gaps ·", target)
         return
+
+
+def _run_reconciliation_commands(root, args):
+    cmd = args.command
     if cmd == "register":
         return checks.render(root, checks.register(root, args.run, args.agency, args.year))
     if cmd == "payments":
@@ -326,34 +385,43 @@ def main(argv=None):
                                                    args.receipt, args.note_file))
     if cmd == "reconcile":
         return checks.render(root, args.capture)
-    if cmd == "runs":
-        for p in sorted((root / "runs").glob("*/manifest.json")):
-            _, m = load_capture(root, "runs", p.parent.name)
-            print(p.parent.name, m["created"], {k: v["used"] for k, v in m["sources"].items()})
-        return
-    if cmd in {"discover", "tag"}:
-        if cmd == "discover":
-            capture = discovery.discover(root, args.query, args.limit)
-            path, items = discovery.shortlist(root, capture)
-            print("Saved", path / "shortlist.json")
-        else:
-            config = root / "model.json"
-            settings = json.loads(config.read_bytes()) if config.exists() else {}
-            if not isinstance(settings, dict) or set(settings) - {"model", "port"}:
-                raise ValueError("Expected only model and port in private/model.json")
-            model = args.model or settings.get("model")
-            port = args.port or settings.get("port", 8080)
-            if not isinstance(model, str) or not model.strip():
-                raise ValueError("Set --model or configure private/model.json first")
-            if type(port) is not int or not 1 <= port <= 65535:
-                raise ValueError("Choose a local port from 1 through 65535")
-            path, items = discovery.shortlist(root, args.catalog, model, port, args.top)
-            print("Saved", path / "suggestions.json")
-            items = items[:args.top]
-        for item in items:
-            title = "".join(c if c.isprintable() else " " for c in item["title"])
-            print(f"{item['score']}/4", item.get("model_hint", ""), title, item["url"])
-        return
+
+
+def _list_runs(root, args):
+    for p in sorted((root / "runs").glob("*/manifest.json")):
+        _, m = load_capture(root, "runs", p.parent.name)
+        print(p.parent.name, m["created"], {k: v["used"] for k, v in m["sources"].items()})
+    return
+
+
+def _run_discovery_commands(root, args):
+    cmd = args.command
+    if cmd == "discover":
+        capture = discovery.discover(root, args.query, args.limit)
+        path, items = discovery.shortlist(root, capture)
+        print("Saved", path / "shortlist.json")
+    else:
+        config = root / "model.json"
+        settings = json.loads(config.read_bytes()) if config.exists() else {}
+        if not isinstance(settings, dict) or set(settings) - {"model", "port"}:
+            raise ValueError("Expected only model and port in private/model.json")
+        model = args.model or settings.get("model")
+        port = args.port or settings.get("port", 8080)
+        if not isinstance(model, str) or not model.strip():
+            raise ValueError("Set --model or configure private/model.json first")
+        if type(port) is not int or not 1 <= port <= 65535:
+            raise ValueError("Choose a local port from 1 through 65535")
+        path, items = discovery.shortlist(root, args.catalog, model, port, args.top)
+        print("Saved", path / "suggestions.json")
+        items = items[:args.top]
+    for item in items:
+        title = "".join(c if c.isprintable() else " " for c in item["title"])
+        print(f"{item['score']}/4", item.get("model_hint", ""), title, item["url"])
+    return
+
+
+def _run_procurement_commands(root, args):
+    cmd = args.command
     if cmd == "demo":
         capture = demo.demo(root)
     elif cmd == "run":
@@ -381,6 +449,40 @@ def main(argv=None):
         print(f"  {s}: {meta['used']:,}", "(capped sample)" if meta["truncated"] else "")
     print("Screens", dict(Counter(l["code"] for l in leads)))
     print("Private offline review", board)
+
+
+def main(argv=None):
+    os.umask(0o077)
+    args = parser().parse_args(argv)
+    cmd = args.command
+    if args.demo and cmd in NETWORK_COMMANDS:
+        raise ValueError("Network commands cannot run in the demo workspace")
+    root = ROOT / "demo" if args.demo or cmd == "demo" else ROOT
+    if root.is_symlink() or ROOT.is_symlink():
+        raise ValueError("Use a private directory, not a symbolic link")
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if cmd == "verify":
+        return verify(root)
+    if cmd == "workbench":
+        return workbench.build(root)
+    if cmd == "library-find":
+        return _run_library_search(root, args)
+    for prefix, handler in (
+        ("claim-", _run_claim_commands),
+        ("county-", _run_county_commands),
+        ("audit-", _run_oversight_commands),
+        ("oversight-", _run_oversight_commands),
+        ("state-", _run_state_commands),
+    ):
+        if cmd.startswith(prefix):
+            return handler(root, args)
+    if cmd in {"register", "payments", "history", "reference", "reconcile"}:
+        return _run_reconciliation_commands(root, args)
+    if cmd == "runs":
+        return _list_runs(root, args)
+    if cmd in {"discover", "tag"}:
+        return _run_discovery_commands(root, args)
+    return _run_procurement_commands(root, args)
 
 
 if __name__ == "__main__":
