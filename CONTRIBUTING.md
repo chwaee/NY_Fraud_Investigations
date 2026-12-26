@@ -26,6 +26,6 @@ Keep changes small enough to review. Use descriptive names and comments for impo
 
 Run the three commands above before submitting a change. After committing, run `python3 check-release` to validate the committed snapshot without your private workspace. See the [privacy checklist](docs/privacy.md) for staged-file and history review. The included hooks support the project's single-maintainer publication process. Other contributors can review their applicability before enabling them.
 
-GitHub checks run the public committed tree with synthetic records on Python 3.11 and 3.14. They do not validate an investigation, source freshness or a contributor's private workspace. Real-workspace verification is a separate local step requiring access and authorization.
+The optional GitHub workflow can be started manually from the Actions tab when hosted runners are available. It checks the public committed tree with synthetic records on Python 3.11 and 3.14. Pushes and pull requests do not trigger hosted jobs. These checks do not validate an investigation, source freshness or a contributor's private workspace. Real-workspace verification is a separate local step requiring access and authorization.
 
 Contributions are provided under the repository's [MIT license](LICENSE). Publishers' records retain their own terms and restrictions.

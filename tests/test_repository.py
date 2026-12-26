@@ -47,6 +47,21 @@ class Repository(unittest.TestCase):
                         self.assertEqual(target.suffix, ".md", "Only Markdown heading links are checked")
                         self.assertIn(unquote(url.fragment), heading_ids(target.read_text(encoding="utf-8")))
 
+    def test_hosted_checks_are_opt_in_read_only_and_pinned(self):
+        workflow = (ROOT / ".github/workflows/test.yml").read_text(encoding="utf-8")
+        triggers = workflow.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertEqual(re.findall(r"(?m)^  ([a-z_]+):", triggers), ["workflow_dispatch"])
+        self.assertEqual(workflow.count("permissions:"), 1)
+        self.assertRegex(workflow, r"(?m)^permissions:\n  contents: read$")
+        actions = re.findall(r"(?m)^\s+uses: (\S+)", workflow)
+        self.assertEqual(len(actions), 2)
+        for action in actions:
+            self.assertRegex(action, r"^actions/(checkout|setup-python)@[0-9a-f]{40}$")
+        self.assertIn("persist-credentials: false", workflow)
+        self.assertIn("python: ['3.11', '3.14']", workflow)
+        for disallowed in ("secrets.", "upload-artifact", "cache:", "pull_request_target", "write-all"):
+            self.assertNotIn(disallowed, workflow)
+
     def test_heading_ids_handle_formatting_and_duplicates(self):
         self.assertEqual(heading_ids("# A `clear` title!\n## A clear title\n```md\n# Example\n```\n"),
                          {"a-clear-title", "a-clear-title-1"})

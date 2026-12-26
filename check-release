@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate committed public software in a disposable, private-data-free snapshot."""
+"""Validate committed public software in a disposable snapshot."""
 import argparse
 from pathlib import Path, PurePosixPath
 import subprocess

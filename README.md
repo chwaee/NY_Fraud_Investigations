@@ -117,6 +117,6 @@ The [privacy checklist](docs/privacy.md) covers commit identities, publication g
 
 Start with the [contribution guide](CONTRIBUTING.md). The [development guide](docs/development.md) maps the modules and coding conventions. Run offline tests with `python3 -m unittest discover -s tests -v`. After committing, use `python3 check-release` to inspect and test a disposable archive of HEAD with Python and Git. Working-tree changes are excluded from the snapshot.
 
-GitHub checks use synthetic records on Python 3.11 and 3.14 with read-only permissions, no uploaded artifacts and no scheduled runs. No private workspace or model configuration is needed. CI is separate from locally verifying retained evidence.
+An optional, manually triggered GitHub workflow uses synthetic records on Python 3.11 and 3.14 with read-only permissions and no uploaded artifacts. It has no push, pull-request or scheduled triggers. Local release checks work independently of GitHub Actions availability. No private workspace or model configuration is needed.
 
 See the [iteration plan](docs/roadmap.md) for the next research experiments and [agent instructions](AGENTS.md) for working in a shared checkout.
