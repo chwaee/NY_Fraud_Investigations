@@ -1,24 +1,69 @@
 #!/usr/bin/env python3
-"""Run the committed project offline in a disposable checkout without private data."""
+"""Validate committed public software in a disposable, private-data-free snapshot."""
+import argparse
+from pathlib import Path, PurePosixPath
 import subprocess
 import sys
+import tarfile
 import tempfile
-from pathlib import Path
+
+
+CHECKS = (
+    ("Synthetic regression suite", ("unittest", "discover", "-s", "tests", "-v")),
+    ("Offline demo", ("nyfi", "demo")),
+    ("Demo integrity", ("nyfi", "--demo", "verify")),
+)
+
+
+def extract_snapshot(archive, destination):
+    seen = set()
+    with tarfile.open(archive, mode="r:") as snapshot:
+        for member in snapshot:
+            path = PurePosixPath(member.name)
+            if (path.is_absolute() or ".." in path.parts or path.as_posix() != member.name.rstrip("/")
+                    or any(part in {"private", ".git"} for part in path.parts)
+                    or "\\" in member.name or path in seen):
+                raise ValueError("Unexpected archive path")
+            seen.add(path)
+            target = destination.joinpath(*path.parts)
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+            elif member.isfile() and member.size <= 150_000:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with snapshot.extractfile(member) as source:
+                    target.write_bytes(source.read())
+                target.chmod(0o755 if member.mode & 0o111 else 0o644)
+            else:
+                raise ValueError("Unexpected archive file type or size")
 
 
 def check():
     project = Path(__file__).resolve().parent
+    print("Validating committed HEAD. Working-tree changes are excluded from the snapshot.", flush=True)
+    subprocess.run([sys.executable, "-I", ".githooks/guard.py", "tree", "HEAD"], cwd=project, check=True)
     with tempfile.TemporaryDirectory(prefix="nyfi-release-") as temp:
         root = Path(temp)
-        with (root / "snapshot.tar").open("wb") as archive:
-            subprocess.run(["git", "archive", "HEAD"], cwd=project, stdout=archive, check=True)
-        subprocess.run(["tar", "-xf", "snapshot.tar"], cwd=root, check=True)
-        if (root / "private").exists():
-            raise SystemExit("Unexpected private workspace in archive")
-        for args in (["unittest", "discover", "-s", "tests", "-v"],
-                     ["nyfi", "demo"], ["nyfi", "--demo", "verify"]):
-            subprocess.run([sys.executable, "-m", *args], cwd=root, check=True)
+        archive = root / "snapshot.tar"
+        with archive.open("wb") as output:
+            subprocess.run(["git", "archive", "--format=tar", "HEAD"], cwd=project, stdout=output, check=True)
+        checkout = root / "checkout"
+        checkout.mkdir()
+        extract_snapshot(archive, checkout)
+        for title, args in CHECKS:
+            print(title, flush=True)
+            subprocess.run([sys.executable, "-E", "-s", "-B", "-m", *args], cwd=checkout, check=True)
+    print("Committed release checks passed.", flush=True)
+
+
+def main():
+    argparse.ArgumentParser(description=__doc__).parse_args()
+    try:
+        check()
+    except subprocess.CalledProcessError:
+        sys.exit("check-release: a validation command failed.")
+    except (OSError, ValueError, tarfile.TarError):
+        sys.exit("check-release: could not prepare the public snapshot.")
 
 
 if __name__ == "__main__":
-    check()
+    main()

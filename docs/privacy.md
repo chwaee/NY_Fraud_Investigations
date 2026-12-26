@@ -9,7 +9,7 @@ Search terms and data queries go to their respective public endpoints. No case l
 ## Publication checklist
 
 1. Keep all personal notes, private paths, system and model settings, actual leads, source responses and screenshots out of the public tree. Use only invented examples in tests. Do not submit real cases through public issues or pull requests.
-2. Review the hooks before enabling them in a new checkout. The included hooks implement a strict single-maintainer release workflow. They require a project pseudonym, allow only the main branch for pushes, inspect outgoing snapshots and messages, reject signatures and block common secrets, emails, home paths and unapproved file types. They are optional for other contributors. They intentionally block alternate identities and merge histories until reviewed.
+2. Review the hooks before enabling them in a new checkout. The included hooks implement a strict single-maintainer release workflow. They require a project pseudonym, allow only the main branch for pushes, inspect outgoing snapshots and messages, reject signatures and unreviewed commit metadata, and block common secrets, emails, home paths and unapproved file types. They are optional for other contributors. They intentionally block alternate identities and merge histories until reviewed.
 3. For the project release identity and guards, run these commands only in the intended local checkout.
 
 ```sh
@@ -20,7 +20,7 @@ git config --local core.hooksPath .githooks
 ```
 
 4. Stage individual reviewed files by name. Inspect `git diff --cached --name-status`, `git diff --cached`, `git diff --cached --check` and author and committer identities. Use UTC for release commits. Review the entire outgoing history before a push. The public host will still identify the repository owner and may show account activity.
-5. The ignore rules and pattern checks cannot recognize every identifying detail. They are local safeguards and are not enforced by the host. Never bypass them to publish an investigation. If information is exposed, stop publishing, restrict access, revoke affected secrets and assess copies and history with the host. Deleting the latest copy alone leaves prior commits intact.
+5. The release checker also inspects the committed public tree, without requiring a release identity. The ignore rules and pattern checks cannot recognize every identifying detail. They are local safeguards and are not enforced by the host. Never bypass them to publish an investigation. If information is exposed, stop publishing, restrict access, revoke affected secrets and assess copies and history with the host. Deleting the latest copy alone leaves prior commits intact.
 
 Store the private research separately when moving machines. A clone contains only the software. Test the restore with `python3 -m nyfi verify`. Treat IDs and unencrypted backups as sensitive.
 

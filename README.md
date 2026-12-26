@@ -111,4 +111,12 @@ Run the included [read-only MCP server](docs/mcp.md) over stdio. The `nyfi-mcp` 
 
 The MIT license covers the software. Source records remain subject to their publishers' terms. Keep all real data, local settings, research, drafts and generated outputs under the ignored **`private/`** directory. Treat the whole directory as sensitive. It is local plaintext. Use encrypted storage and backups. Never upload it in a bug report.
 
-The [privacy checklist](docs/privacy.md) covers commit identities, optional publication guards, checks before pushing and safe collaboration. The [development guide](docs/development.md) maps the modules and describes the refactoring checks. Run offline tests with `python3 -m unittest discover -s tests -v`. After committing, use `./check-release` to test a clean archive of HEAD with Git and tar. See the [iteration plan](docs/roadmap.md) and [agent instructions](AGENTS.md) for future work.
+The [privacy checklist](docs/privacy.md) covers commit identities, publication guards and checks before pushing. Use [private security reporting](SECURITY.md) for software vulnerabilities. Public issues are for synthetic software examples only.
+
+## Work on the software
+
+Start with the [contribution guide](CONTRIBUTING.md). The [development guide](docs/development.md) maps the modules and coding conventions. Run offline tests with `python3 -m unittest discover -s tests -v`. After committing, use `python3 check-release` to inspect and test a disposable archive of HEAD with Python and Git. Working-tree changes are excluded from the snapshot.
+
+GitHub checks use synthetic records on Python 3.11 and 3.14 with read-only permissions, no uploaded artifacts and no scheduled runs. No private workspace or model configuration is needed. CI is separate from locally verifying retained evidence.
+
+See the [iteration plan](docs/roadmap.md) for the next research experiments and [agent instructions](AGENTS.md) for working in a shared checkout.

@@ -3,6 +3,8 @@
 !/.gitignore
 !/README.md
 !/AGENTS.md
+!/CONTRIBUTING.md
+!/SECURITY.md
 !/LICENSE
 !/nyfi-mcp
 !/check-release
@@ -21,6 +23,11 @@
 !/.githooks/pre-commit
 !/.githooks/pre-push
 !/.githooks/guard.py
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/test.yml
 **/__pycache__/
 **/.env*
 **/private/
