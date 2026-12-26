@@ -82,6 +82,8 @@ python3 -m nyfi claim-add CLAIM --record-file private/evidence.json
 
 Accepted text sources are county summaries and extracted pages, plus the existing oversight audit summaries and PDF pages. For a saved state ledger payment, use `{"kind":"payment","capture":"LEDGER","line":8}`. The locator is the original ZIP line in the contract-bearing index. A payment quotation is matched against the displayed JSON fields. It must not be interpreted as an invoice or authorization.
 
+The [project guide](projects.md#cite-project-and-capital-payment-rows) documents additional exact field citations from retained OGS project registers and capital payment entries. These sources provide bounded context and keep their original publisher and row locators.
+
 Linking verifies retained bytes, capture identity, the source locator and an exact quotation after whitespace normalization. The evidence record pins the original object, extraction where applicable, publisher, source family, locator and quote position. Repeated occurrences are counted. An absent passage is rejected. Byte integrity and quotation presence establish reproducibility against the retained copy. They do not establish factual accuracy, legal identity, authorization or admissibility.
 
 The positions are `supports`, `contradicts` and `context`. Preserve opposing records and management responses. A promise of corrective action can supply context without proving that corrective action occurred. Source families and publisher identities are counted separately from citation count. An original report and the response reproduced in its PDF share one original and one family.

@@ -74,3 +74,5 @@ Use `nyfi-mcp --live --research` to expose the [county and evidence workflow](co
 | `nyfi_claim_evidence` | `claim`, optional page | Quoted passages, source citations, position and assessment status labels |
 
 Claim notes, assessment reasons, acquisition questions and review history are excluded. Evidence remains potentially sensitive. Use an authorized client and review its forwarding and logging behavior.
+
+Project and capital payment quotations linked to a claim are included by `nyfi_claim_evidence` when `--live --research` is enabled. The [project workflow](projects.md) adds these citation types without adding collection tools or changing startup permissions. The server does not expose the project registers directly. Treat linked quotations as private research.

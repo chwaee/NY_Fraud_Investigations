@@ -10,6 +10,7 @@ Run commands from the checkout root using Python 3.11 or newer. The application 
 | Retained objects and receipts | `store.py` provides atomic writes, content hashes and capture identity checks. |
 | Procurement and payments | `sources.py`, `rules.py`, `checks.py`, `state_ledger.py` and `state_checks.py` keep collection and replay explicit. |
 | Oversight and county sources | `oversight_sources.py`, `oversight.py` and `county.py` retain source-specific layout and provenance checks. |
+| OGS project registers | `projects.py` retains bounded award and consultant listings, with separate provisional history comparisons. `project_report.py` renders context and coverage limits. |
 | Evidence reviews | `evidence.py` resolves exact citations and preserves append-only events and checkpoints. |
 | Workspace inventory and search | `workbench.py` assembles verified capture metadata, extraction coverage and literal search results. |
 | Shared HTML | `html_report.py` owns escaping, accessible tables, navigation, date display and the script-free page shell. It loads no collection or payment modules. |

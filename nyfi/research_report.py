@@ -93,19 +93,22 @@ def _evidence_card(root, item):
          for dimension, assessment in item["assessments"].items()),
     )
     reference = item["reference"]
-    if reference["kind"] in ("county", "oversight"):
-        view = root / reference["kind"] / reference["capture"] / "review.html"
+    source_kind = {"project": "projects", "capital_payment": "state_checks"}.get(reference["kind"], reference["kind"])
+    if source_kind in ("county", "oversight", "projects", "state_checks"):
+        view = root / source_kind / reference["capture"] / "review.html"
         target = "manifest.json"
         if view.is_file():
             target = "review.html"
             if f'id="item{reference["item"]}"'.encode() in view.read_bytes():
                 target += f'#item{reference["item"]}'
-        body += f'<p><a href="../../{reference["kind"]}/{reference["capture"]}/{target}">Retained source record</a></p>'
+        body += f'<p><a href="../../{source_kind}/{reference["capture"]}/{target}">Retained source record</a></p>'
     suffix = "html"
     if citation["locator"].get("pdf_page"):
         suffix = "pdf"
     elif reference["kind"] == "payment":
         suffix = "zip"
+    elif reference["kind"] == "capital_payment":
+        suffix = "json"
     body += f'<p><a href="../../objects/{esc(citation["object"])}" download="retained-source.{suffix}">Download retained original</a></p>'
     body += "</details>"
     return body

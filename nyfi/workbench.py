@@ -12,7 +12,7 @@ from .store import atomic, digest, encode, get, load_capture, now
 
 KINDS = (
     "runs", "catalogs", "checks", "ledgers", "state_checks", "oversight", "county",
-    "claims", "claim_checkpoints",
+    "claims", "claim_checkpoints", "projects",
 )
 TEXT_MODES = {"county": ("reports", "documents"), "oversight": ("audits", "audit_documents")}
 INDEX_MODES = {"county": "index", "oversight": "audit_index"}

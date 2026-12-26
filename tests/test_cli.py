@@ -30,7 +30,7 @@ class CommandLine(unittest.TestCase):
             "reconcile": "_run_reconciliation_commands", "library-find": "_run_library_search",
         }
         prefixes = {
-            "claim-": "_run_claim_commands", "county-": "_run_county_commands",
+            "project-": "_run_project_commands", "claim-": "_run_claim_commands", "county-": "_run_county_commands",
             "state-": "_run_state_commands", "audit-": "_run_oversight_commands",
             "oversight-": "_run_oversight_commands",
         }
@@ -58,7 +58,7 @@ class CommandLine(unittest.TestCase):
 
     def test_demo_denies_network_commands_before_creating_a_workspace(self):
         expected = {
-            "run", "discover", "tag", "register", "payments", "history", "state-ledger",
+            "project-capture", "run", "discover", "tag", "register", "payments", "history", "state-ledger",
             "state-match", "state-ogs", "oversight-registry", "audit-index", "audit-capture",
             "audit-documents", "oversight-wcb", "county-index", "county-capture", "county-documents",
         }

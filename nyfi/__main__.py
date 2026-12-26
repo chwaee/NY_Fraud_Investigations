@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import (
     VERSION, cases, checks, county, demo, discovery, evidence, oversight, oversight_report,
-    report, research_report, sources, state_checks, state_ledger, state_report, workbench,
+    project_report, projects, report, research_report, sources, state_checks, state_ledger, state_report, workbench,
 )
 from .store import atomic, check_id, encode, get, load_capture
 
@@ -28,6 +28,7 @@ NETWORK_COMMANDS = frozenset({
     "oversight-registry",
     "oversight-wcb",
     "payments",
+    "project-capture",
     "register",
     "run",
     "state-ledger",
@@ -187,6 +188,17 @@ def _add_claim_commands(subs):
             action.add_argument("--record-file", type=Path, required=True)
 
 
+def _add_project_commands(subs):
+    capture = subs.add_parser("project-capture", help="retain one approved public OGS project register")
+    capture.add_argument("--source", choices=projects.SOURCES, required=True)
+    capture.add_argument("--receipt", type=Path, help="import a retained receipt for the same approved source")
+    compare = subs.add_parser("project-crossref", help="compare a saved project register with retained contract histories")
+    compare.add_argument("--register", required=True)
+    compare.add_argument("--histories", nargs="+", required=True)
+    replay = subs.add_parser("project-replay", help="replay a saved project register or comparison offline")
+    replay.add_argument("capture")
+
+
 def _add_review_commands(subs):
     for name, description in [
         ("report", "rebuild the offline board and SQLite index"),
@@ -220,6 +232,7 @@ def parser():
     _add_oversight_commands(subs)
     _add_county_commands(subs)
     _add_claim_commands(subs)
+    _add_project_commands(subs)
     _add_review_commands(subs)
     return cli
 
@@ -262,6 +275,9 @@ def verify(root):
     for p in (root / "county").glob("*/manifest.json"):
         county.verify(root, p.parent.name)
         count += 1
+    for p in (root / "projects").glob("*/manifest.json"):
+        projects.verify(root, p.parent.name)
+        count += 1
     for p in (root / "claims").glob("*/manifest.json"):
         evidence.verify(root, p.parent.name)
         count += 1
@@ -299,6 +315,17 @@ def _run_claim_commands(root, args):
         elif cmd == "claim-checkpoint":
             print("Claim checkpoint", evidence.checkpoint(root, cid))
     return research_report.claim_view(root, cid)
+
+
+def _run_project_commands(root, args):
+    if args.command == "project-capture":
+        receipt = json.loads(args.receipt.read_bytes()) if args.receipt else None
+        capture = projects.capture(root, args.source, receipt)
+    elif args.command == "project-crossref":
+        capture = projects.crossref(root, args.register, args.histories)
+    else:
+        capture = args.capture
+    print("Private project context", project_report.render(root, capture))
 
 
 def _run_county_commands(root, args):
@@ -468,6 +495,7 @@ def main(argv=None):
     if cmd == "library-find":
         return _run_library_search(root, args)
     for prefix, handler in (
+        ("project-", _run_project_commands),
         ("claim-", _run_claim_commands),
         ("county-", _run_county_commands),
         ("audit-", _run_oversight_commands),

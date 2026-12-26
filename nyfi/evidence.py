@@ -4,7 +4,7 @@ from datetime import date
 import json
 import re
 
-from . import VERSION, county, oversight, state_ledger
+from . import VERSION, county, oversight, projects, state_checks, state_ledger
 from .rules import clean
 from .store import atomic, check_id, digest, encode, get, load_capture, now, put, save_capture
 
@@ -48,6 +48,34 @@ def claim(root, cid):
     return path, manifest
 
 
+def _capital_payment_citation(root, ref, locator):
+    _, data = state_checks.replay(root, ref["capture"], allow_build=False)
+    if data["mode"] != "ogs" or locator >= len(data["items"]):
+        raise ValueError("Choose a retained OGS payment row")
+    _, manifest = load_capture(root, "state_checks", ref["capture"])
+    receipt = manifest["sources"]["ogs"]
+    row = data["items"][locator]["source"]
+    return encode(row).decode(), dict(
+        object=receipt["sha256"], extraction=None, publisher_id="ogs",
+        publisher="New York State Office of General Services", family=state_checks.OGS,
+        source_url=receipt["url"], locator=dict(item=locator, row_id=row["row_id"]),
+        title="OGS capital payment entry", published=None, retrieved=receipt["retrieved"],
+    )
+
+
+def _project_citation(root, ref, locator):
+    _, data = projects.replay(root, ref["capture"])
+    if data["mode"] != "register" or locator >= len(data["items"]):
+        raise ValueError("Choose a retained project register row")
+    item = data["items"][locator]
+    return item["body"], dict(
+        object=item["source_sha"], extraction=None, publisher_id="ogs", publisher=item["publisher"],
+        family=item["url"], source_url=item["url"],
+        locator=dict(item=locator, table_row=item["table_row"]), title=projects.SOURCES[data["source"]][1],
+        published=None, retrieved=data["retrieved"],
+    )
+
+
 def resolve(root, ref):
     if not isinstance(ref, dict) or set(ref) not in ({"kind", "capture", "item"}, {"kind", "capture", "line"}):
         raise ValueError("Use a saved capture and one item index or payment line")
@@ -72,6 +100,10 @@ def resolve(root, ref):
                 locator=dict(zip_line=locator, member=manifest["options"]["stats"]["member"]),
                 payment_date=row["paid"], contract=row["contract"], vendor_id=row["vendor_id"],
                 source_url=manifest["sources"]["archive"]["url"], extraction=None)
+    if kind == "capital_payment" and set(ref) == {"kind", "capture", "item"}:
+        return _capital_payment_citation(root, ref, locator)
+    if kind == "project" and set(ref) == {"kind", "capture", "item"}:
+        return _project_citation(root, ref, locator)
     if set(ref) != {"kind", "capture", "item"} or kind not in ("county", "oversight"):
         raise ValueError("Use a county or oversight text item")
     _, data = county.replay(root, ref["capture"]) if kind == "county" else oversight.replay(root, ref["capture"], allow_build=False)

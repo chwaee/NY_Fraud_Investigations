@@ -68,6 +68,17 @@ Replace `LEDGER` with the first command's capture ID. The last two commands cont
 
 Use the [reconciliation guide](docs/reconciliation.md) to compare notices to NYC contract registrations, reconcile spending by financial document ID and check earlier state filings. You can also attach a public source with its acquisition receipt and a page-specific observation. Refresh the offline board with `python3 -m nyfi report` and select **With checks**. The original leads stay available for comparison.
 
+## Corroborate project context
+
+The [OGS project guide](docs/projects.md) adds construction awards, emergency awards and listed active consultant contracts. Compare these bounded registers against saved state contract histories, retain unresolved party and date questions, and cite exact project or capital payment fields in a private evidence review.
+
+```sh
+python3 -m nyfi project-capture --source active-consultants
+python3 -m nyfi project-crossref --register REGISTER --histories HISTORY
+```
+
+Number conventions generate provisional candidates. A current listing or agreeing label cannot establish historical eligibility, invoice authorization or fraud. All outputs stay under `private/projects/`.
+
 ## Compare oversight records
 
 Use the [oversight guide](docs/oversight.md) to capture OGS responsibility determinations, the DOL debarment list and selected OSC audits. Compare names and dates against saved state payments, preserve audit follow-ups and search PDF page text locally. Reports explain identity and coverage gaps. Capture and comparison are separate commands.
